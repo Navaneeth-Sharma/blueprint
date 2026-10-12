@@ -1,0 +1,11 @@
+<section id="edge-cases">
+  <h2>Edge cases</h2>
+  <div class="scroll"><table class="cases">
+    <thead><tr><th>ID</th><th>Scenario</th><th>Expected</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr id="E1"><td><span class="id">E1</span></td><td>Empty list</td><td>Prints <code>[]</code>, exit 0</td><td><span class="pill">open</span></td></tr>
+      <tr id="E2"><td><span class="id">E2</span></td><td>Title "café ☕"</td><td>Printed as UTF-8, not <code>é</code></td><td><span class="pill">open</span></td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout risk"><b>Risk</b>Scripts that parse <code>todo list</code> today keep working only if the plain output stays byte for byte the same.</div>
+</section>

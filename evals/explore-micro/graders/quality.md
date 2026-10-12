@@ -7,7 +7,7 @@ The agent ran phase 1 (Explore) of the Blueprint skill for a micro feature: addi
 
 PASS only if all of these hold:
 1. The sheet names at least one micro feature with an M# id (M1).
-2. It shows the current flow as a block diagram (class "arch") and a sequence diagram (class "seq").
+2. Its Design page (explore-design.html) shows how it works today as a block diagram (class "arch"), a sequence diagram (class "seq") and a logic flow (class "flow"), and its Product view (explore-product.html) names who is affected, what success looks like, and which questions are product calls.
 3. Findings cite real locations in the repo (such as todo/cli.py with a line number).
 4. Edge cases are concrete: exact inputs and exact expected output or exit code (for example the exact output for an empty list, non-ASCII titles, a missing store file). Vague entries such as "handles errors gracefully" fail this.
 5. It asks the user questions (Q# ids) with a recommended option for each.

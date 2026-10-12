@@ -63,7 +63,7 @@ h1, h2, h3 { text-wrap: balance; }
 h3 { margin: 0; font: 600 16px/1.35 var(--body); }
 
 /* Shared label voice: title-block fields, table heads, tier names */
-.tb dt, .tldr dt, thead th, #toc b, .callout > b:first-child, .tb-sheet span, .tier::before {
+.tb dt, .tldr dt, thead th, #toc b, .pages > b, .callout > b:first-child, .tb-sheet span, .tier::before {
   font: 600 10.5px/1.3 var(--display); font-stretch: 105%;
   text-transform: uppercase; letter-spacing: .1em; color: var(--ink-2);
 }
@@ -112,6 +112,13 @@ section > h2::before { content: "§" counter(sec); font: 500 13px var(--mono); c
 .tb-phases li > :first-child { font: 700 17px/1.25 var(--display); font-stretch: 85%; color: var(--ink); text-decoration: none; }
 .tb-phases li.now { background: var(--accent); color: var(--panel); border-left-color: var(--accent); }
 .tb-phases li.now > :first-child { color: var(--panel); }
+
+/* ---------- Pages: each phase is a few short pages; the script builds this nav ---------- */
+.pages { display: grid; gap: 6px; padding: 12px 16px 13px; background: var(--accent-tint); }
+.pages > b { color: var(--accent); }
+.pages p { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px; }
+.pages [aria-current] { font-weight: 700; color: var(--ink); text-decoration: none; }
+.pages .phase { margin-left: auto; }
 
 /* ---------- Summary, callouts, IDs, pills ---------- */
 .tldr { margin: 0; background: var(--panel); border: 1px solid var(--rule); }
@@ -216,7 +223,7 @@ td b { font-weight: 600; }
 #answers-out { width: 100%; white-space: pre-wrap; }
 
 /* ---------- Block diagram: tiers of nodes, arrows between ---------- */
-.arch, .seq {
+.arch, .seq, .flow {
   margin: 0; overflow-x: auto; border: 1px solid var(--rule);
   background-color: var(--panel);
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
@@ -244,7 +251,7 @@ td b { font-weight: 600; }
 .link::before { content: ""; display: inline-block; vertical-align: middle; margin-right: 10px; width: 9px; height: 34px; background: var(--ink); clip-path: polygon(40% 0, 60% 0, 60% calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 40% calc(100% - 9px)); }
 .link.both::before { clip-path: polygon(50% 0, 100% 9px, 60% 9px, 60% calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 40% calc(100% - 9px), 40% 9px, 0 9px); }
 .link.up::before { scale: 1 -1; }
-.arch figcaption, .seq figcaption { margin-top: 14px; font-size: 13px; color: var(--ink-2); }
+.arch figcaption, .seq figcaption, .flow figcaption { margin-top: 14px; font-size: 13px; color: var(--ink-2); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 6px; font: 500 12px var(--mono); color: var(--ink-2); }
 .legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid var(--ink); background: var(--panel); }
 .legend i.new { border-color: var(--accent); background: var(--accent-tint); }
@@ -285,6 +292,19 @@ td b { font-weight: 600; }
 .seq-frag { margin-block: 10px; padding-bottom: 6px; box-shadow: inset 0 0 0 1px var(--line); }
 .seq-frag::before { content: attr(data-label); display: inline-block; padding: 3px 18px 3px 10px; background: var(--rule); font: 600 11px var(--mono); clip-path: polygon(0 0, 100% 0, 100% 55%, calc(100% - 8px) 100%, 0 100%); }
 .seq-else { margin-top: 8px; padding: 3px 10px; border-top: 1px dashed var(--line); font: 600 11px var(--mono); color: var(--ink-2); }
+
+/* ---------- Flow diagram: steps run down one spine; a decision (.dec) goes on down on yes
+   and leaves right through its .exit, labelled by data-on ---------- */
+.flow { padding: 22px 18px 16px; }
+.flow ol { list-style: none; width: 480px; margin: 0 auto; padding: 0; display: grid; row-gap: 40px; justify-items: start; }
+.flow li { position: relative; width: 230px; padding: 9px 12px; text-align: center; background: var(--panel); border: 1.5px solid var(--ink); font: 600 13.5px/1.35 var(--body); }
+.flow li.start, .flow li.end { border-radius: 999px; }
+.flow li.dec { border-color: var(--accent); background: var(--accent-tint); }
+.flow li + li::before { content: ""; position: absolute; left: calc(50% - 4.5px); bottom: calc(100% + 1.5px); width: 9px; height: 40px; background: var(--ink); clip-path: polygon(40% 0, 60% 0, 60% calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 40% calc(100% - 9px)); }
+.flow li.dec::after { content: "yes"; position: absolute; top: calc(100% + 10px); left: calc(50% + 12px); font: 600 10.5px/1 var(--mono); color: var(--accent); }
+.flow .exit { position: absolute; left: calc(100% + 1.5px); top: 50%; translate: 0 -50%; width: 240px; padding-left: 62px; text-align: left; font: 500 12.5px/1.4 var(--mono); color: var(--ink); background: linear-gradient(var(--ink), var(--ink)) 0 50% / 54px 1.5px no-repeat; }
+.flow .exit::before { content: attr(data-on); position: absolute; left: 10px; bottom: calc(50% + 5px); font: 600 10.5px/1 var(--mono); color: var(--accent); }
+.flow .exit::after { content: ""; position: absolute; left: 46px; top: calc(50% - 4.5px); width: 9px; height: 9px; background: var(--ink); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 </style>
 <script>
 // Web fonts load without blocking the page: it renders at once in system fonts and swaps when they arrive (or stays put offline).
@@ -295,6 +315,37 @@ for (const link of document.querySelectorAll('link[data-fonts]')) {
 document.addEventListener('DOMContentLoaded', () => {
   // Sequence steps get ids S1..Sn in document order, matching the numbers the CSS counter prints.
   document.querySelectorAll('.msg').forEach((m, i) => { m.id = 'S' + (i + 1); });
+
+  // Pages of a phase. new.sh stamps <body data-page="adr-design"> from the file name; check.py reads PAGES too.
+  const PAGES = {"explore": {"name": "Explore", "pages": [["", "Overview"], ["product", "Product view"], ["design", "Design"], ["cases", "Cases"]]}, "adr": {"name": "Decide", "pages": [["", "Decisions"], ["product", "Product view"], ["design", "Design"], ["cases", "Cases"], ["plan", "Plan"]]}, "build": {"name": "Build", "pages": [["", "Results"], ["product", "Product view"], ["design", "Design"], ["cases", "Cases"], ["evidence", "Evidence"]]}};
+  const [phase, slug = ''] = (document.body.dataset.page || '').split('-');
+  const book = PAGES[phase];
+  const main = document.querySelector('main');
+  if (book && main && book.pages.some(([s]) => s === slug)) {
+    const nav = document.createElement('nav');
+    nav.className = 'pages';
+    nav.setAttribute('aria-label', 'Pages');
+    const label = document.createElement('b');
+    label.textContent = `${document.title} · ${book.name} pages`;
+    const row = document.createElement('p');
+    book.pages.forEach(([s, name], i) => {
+      const a = document.createElement('a');
+      a.href = (s ? `${phase}-${s}` : phase) + '.html';
+      a.textContent = `${i + 1} · ${name}`;
+      if (s === slug) a.setAttribute('aria-current', 'page');
+      row.append(a);
+    });
+    for (const [ph, b] of Object.entries(PAGES).slice(0, Object.keys(PAGES).indexOf(phase))) {
+      const a = document.createElement('a');
+      a.href = `${ph}.html`;
+      a.className = 'phase';
+      a.textContent = `${b.name} record`;
+      row.append(a);
+    }
+    nav.append(label, row);
+    const tb = main.querySelector(':scope > .tb');
+    if (tb) tb.after(nav); else main.prepend(nav);
+  }
 
   // Sheet index from section headings.
   const toc = document.getElementById('toc');
@@ -451,8 +502,8 @@ document.addEventListener('DOMContentLoaded', () => {
 </header>
 
 <section id="summary">
-  <h2>Summary <span class="tag">every sheet</span></h2>
-  <p class="callout"><b>Sample sheet</b>Every Blueprint component, filled with one example change. The tag on each heading names the phases that use it.</p>
+  <h2>Summary <span class="tag">explore · adr · build</span></h2>
+  <p class="callout"><b>Sample sheet</b>Every Blueprint component, filled with one example change. A real record splits these across pages; the tag on each heading names the pages that use it, where <code>*-design</code> means explore-design, adr-design and build-design.</p>
   <dl class="tldr">
     <div><dt>Problem</dt><dd>The provider retries webhooks for up to 3 days. Our handler has no idempotency check, so a retry after a lost 200 applies the credit twice. This happened twice in September.</dd></div>
     <div><dt>Decision</dt><dd>Gate every event on its provider event id with a Redis <code>SET NX</code> before enqueueing. A unique index on the ledger stays as the backstop.</dd></div>
@@ -460,8 +511,20 @@ document.addEventListener('DOMContentLoaded', () => {
   </dl>
 </section>
 
+<section id="product">
+  <h2>Product view <span class="tag">*-product</span></h2>
+  <dl class="tldr">
+    <div><dt>Who</dt><dd>Merchants on the payments plan, about 1,900 accounts, and their customers, who see the duplicate credit on a statement.</dd></div>
+    <div><dt>Experience</dt><dd>Nothing changes on the happy path: a payment is credited once, even when the provider retries. During a Redis outage a credit arrives up to a few minutes late instead of twice.</dd></div>
+    <div><dt>Decisions</dt><dd><a class="id" href="#D2">D2</a> a late credit beats a double one. <a class="id" href="#D1">D1</a> a retry is recognised for 72 hours, the provider's whole retry window.</dd></div>
+    <div><dt>Success</dt><dd>Duplicate-credit tickets drop from 2 a month to 0. Guardrail: p95 webhook-to-credit time stays under 5 s. Both on the payments dashboard, from <code>webhook_duplicates_total</code>.</dd></div>
+    <div><dt>Scope</dt><dd>In: payment webhooks. Out: refund and dispute webhooks, which get their own record.</dd></div>
+    <div><dt>Launch</dt><dd>Behind <code>WEBHOOK_DEDUPE</code>: 10% of merchants for a week, then everyone. Support gets a note on late credits. Payments lead signs off.</dd></div>
+  </dl>
+</section>
+
 <section id="micro">
-  <h2>Micro features <span class="tag">every sheet</span></h2>
+  <h2>Micro features <span class="tag">explore · adr</span></h2>
   <ol class="ledger">
     <li id="M1"><span class="id">M1</span><div><p class="stmt">A retried or duplicated webhook applies its credit exactly once</p><p class="meta">depends on nothing · size S</p></div></li>
   </ol>
@@ -477,7 +540,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="options">
-  <h2>Options <span class="tag">explore · decide</span></h2>
+  <h2>Options <span class="tag">explore</span></h2>
   <div class="options">
     <article class="option pick" id="O1">
       <header><span class="id">O1</span><h3>Redis gate + DB backstop</h3><span class="pill pass">chosen</span></header>
@@ -525,7 +588,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="decisions">
-  <h2>Decisions <span class="tag">decide</span></h2>
+  <h2>Decisions <span class="tag">adr</span></h2>
   <ol class="ledger">
     <li id="D1"><span class="id">D1</span><div><p class="stmt">Dedupe on the provider event id at ingest, before enqueue, with <code>SET evt:{id} NX EX 259200</code>.</p><p>Concurrent deliveries are real (<a class="id" href="#F1">F1</a>), so the check must be atomic. Chose <a class="id" href="#O1">O1</a>; <a class="id" href="#O2">O2</a> still repeats emails.</p><p class="meta">TTL from Q2 → A (assumed)</p></div></li>
     <li id="D2"><span class="id">D2</span><div><p class="stmt">Fail closed on Redis errors: return 503 with <code>Retry-After: 30</code>.</p><p>A delayed credit is recoverable. A double credit needs a manual reversal.</p><p class="meta">Q1 → A</p></div></li>
@@ -534,7 +597,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="architecture">
-  <h2>Architecture <span class="tag">explore · decide · build</span></h2>
+  <h2>Architecture <span class="tag">*-design</span></h2>
   <figure class="arch">
     <div class="tier" data-tier="External">
       <div class="node ext">Payment provider<small>signed webhooks · retries ≤ 72h</small></div>
@@ -565,7 +628,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="flows">
-  <h2>Flows <span class="tag">explore · decide · build</span></h2>
+  <h2>Sequences <span class="tag">*-design</span></h2>
   <figure class="seq" style="--n:5">
     <div class="seq-actors">
       <b>Provider<small>external</small></b><b>Ingest API</b><b>Redis</b><b>Queue</b><b>Worker</b>
@@ -595,8 +658,35 @@ document.addEventListener('DOMContentLoaded', () => {
   </figure>
 </section>
 
+<section id="logic">
+  <h2>Logic flow <span class="tag">*-design</span></h2>
+  <figure class="flow">
+    <ol>
+      <li class="start">POST /webhooks/payments</li>
+      <li class="dec">Signature valid?<span class="exit" data-on="no">401 · nothing stored</span></li>
+      <li class="dec">Redis reachable?<span class="exit" data-on="no">503 · Retry-After: 30 · <a class="id" href="#E3">E3</a></span></li>
+      <li class="dec">Event id new? <code>SET NX</code><span class="exit" data-on="no">200 · stored body replayed · <a class="id" href="#E1">E1</a></span></li>
+      <li>Store the response body, enqueue</li>
+      <li class="end">200 {"received": true}</li>
+    </ol>
+    <figcaption>Every guard on the ingest path, top to bottom. Each exit ends in an exact result and the edge case that proves it.</figcaption>
+  </figure>
+</section>
+
+<section id="interfaces">
+  <h2>Interfaces and data <span class="tag">*-design</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Surface</th><th>Before</th><th>After</th><th>Decision</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /webhooks/payments</code></td><td>Always 200</td><td>200 new or replayed · <b>503 when Redis is down</b></td><td><a class="id" href="#D2">D2</a></td></tr>
+      <tr><td>Redis key <code>evt:{id}</code></td><td>—</td><td>Stored response body, TTL 72 hours</td><td><a class="id" href="#D1">D1</a></td></tr>
+      <tr><td><code>ledger_entries</code></td><td>No constraint on the event id</td><td>Unique index on <code>provider_event_id</code> (migration 0042)</td><td><a class="id" href="#D3">D3</a></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
 <section id="edge-cases">
-  <h2>Edge cases <span class="tag">every sheet</span></h2>
+  <h2>Edge cases <span class="tag">*-cases</span></h2>
   <div class="scroll"><table class="cases">
     <thead><tr><th>ID</th><th>Scenario</th><th>Expected behaviour</th><th>Handled by</th><th>Sev</th><th>Status</th></tr></thead>
     <tbody>
@@ -611,7 +701,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="matrix">
-  <h2>Case matrix <span class="tag">decide · build</span></h2>
+  <h2>Case matrix <span class="tag">adr-cases · build-cases</span></h2>
   <div class="scroll"><table class="matrix">
     <thead>
       <tr><th rowspan="2">Case</th><th colspan="4" class="grp">Conditions</th><th colspan="2" class="grp">Outcome</th></tr>
@@ -628,7 +718,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="plan">
-  <h2>Plan <span class="tag">decide</span></h2>
+  <h2>Plan <span class="tag">adr-plan</span></h2>
   <ol class="ledger">
     <li id="T1"><span class="id">T1</span><div><p class="stmt">Dedupe gate in the ingest handler, storing the first response body</p><p class="meta">implements D1 · proven by E1 E2 C1 C2</p></div></li>
     <li id="T2"><span class="id">T2</span><div><p class="stmt">Map Redis errors to 503 with Retry-After</p><p class="meta">implements D2 · proven by E3 C4</p></div></li>
@@ -652,7 +742,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 
 <section id="evidence">
-  <h2>Evidence <span class="tag">build</span></h2>
+  <h2>Evidence <span class="tag">build-evidence</span></h2>
   <details class="evidence" open>
     <summary><code>pytest tests/webhooks -q</code><span class="pill pass">38 passed · 1 xfail</span></summary>
     <pre>......................................x
@@ -668,7 +758,7 @@ ledger_entries where provider_event_id = 'evt_1Q2w': 1 row</pre>
 </section>
 
 <section id="consequences">
-  <h2>Consequences <span class="tag">decide · build</span></h2>
+  <h2>Consequences <span class="tag">adr-plan</span></h2>
   <div class="callout risk"><b>Risk</b><p>Redis becomes a hard dependency of ingest. An outage delays every payment webhook until it recovers.</p></div>
   <div class="callout assume"><b>Assumed</b><p>Q2 had no answer. Took the recommended option A: event ids are kept for 72 hours.</p></div>
   <div class="callout ok"><b>Rollback</b><p>Remove the gate behind <code>WEBHOOK_DEDUPE=0</code>. The unique index stays; it is safe on its own.</p></div>

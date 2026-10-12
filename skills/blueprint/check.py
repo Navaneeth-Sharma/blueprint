@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""Lint Blueprint sheets before a review gate.
+"""Lint Blueprint pages before a review gate.
 
-usage: python3 check.py <record-dir | sheet.html> ...
+usage: python3 check.py <record-dir | page.html> ...
 
 Prints `file:line: error|warn: message`. Exits 1 if any error was found.
 Warnings never fail: they flag things a reviewer should look at.
 """
+import json
 import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-SHEETS = ("explore.html", "adr.html", "build.html")
-SHEET_NO = {"explore.html": "1", "adr.html": "2", "build.html": "3"}
+TEMPLATE = Path(__file__).with_name("template.html")
+# Each phase is a few pages: adr.html is the main one, adr-design.html etc. The list lives in the template's script.
+PHASES = json.loads(re.search(r"const PAGES = (\{.*\});", TEMPLATE.read_text()).group(1))
+PAGE_FILES = {f"{ph}-{slug}.html" if slug else f"{ph}.html": ph for ph, book in PHASES.items() for slug, _ in book["pages"]}
+SHEETS = tuple(PAGE_FILES)
+SHEET_NO = {f"{ph}.html": str(i) for i, ph in enumerate(PHASES, 1)}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 # Per micro feature (M#). Past these, a micro feature has probably grown into several.
 LIMITS = {"D": 5, "E": 20, "C": 16, "T": 8}
 OPEN_STATUSES = {"open", "planned"}
 INT = re.compile(r"^-?\d+$")
-TEMPLATE = Path(__file__).with_name("template.html")
 
 
 class Node:
@@ -96,6 +100,7 @@ def style_vars(node):
 class Sheet:
     def __init__(self, path, report):
         self.path, self.name, self.report = path, path.name, report
+        self.phase = PAGE_FILES.get(self.name)
         tree = Tree(path.read_text(encoding="utf-8"))
         mains = tree.root.find(lambda n: n.tag == "main")
         self.main = mains[0] if mains else None
@@ -127,15 +132,16 @@ class Sheet:
     def check(self, classes):
         if not self.main:
             return
-        self.check_title_block()
+        if self.name in SHEET_NO or self.name not in PAGE_FILES:
+            self.check_title_block()
         self.check_markup(classes)
         self.check_sections()
         self.check_links()
         self.check_sequences()
+        self.check_flows()
         self.check_questions()
         self.check_arch()
         self.check_tables()
-        self.check_size()
 
     def check_title_block(self):
         first = next(iter(self.main.elements()), None)
@@ -182,6 +188,10 @@ class Sheet:
                 self.err(s.line, "<section> needs an id so the sheet index can link to it")
             if not kids or kids[0].tag != "h2":
                 self.err(s.line, "<section> must start with an <h2>")
+        if self.name.endswith("-design.html"):
+            for cls, what in (("arch", "block diagram"), ("seq", "sequence diagram"), ("flow", "flow diagram")):
+                if not self.main.find(lambda n: cls in n.classes):
+                    self.err(self.main.line, f'the Design page has no {what} (class "{cls}")')
 
     def check_links(self):
         for a in self.main.find(lambda n: n.tag == "a" and "href" in n.attrs):
@@ -231,6 +241,15 @@ class Sheet:
                 if "seq-note" in m.classes and t < f:
                     self.err(m.line, "note needs --to >= --from")
 
+    def check_flows(self):
+        for fig in self.main.find(lambda n: "flow" in n.classes):
+            steps = [li for ol in fig.elements() if ol.tag == "ol" for li in ol.elements() if li.tag == "li"]
+            if len(steps) < 2:
+                self.err(fig.line, "flow diagram needs an <ol> with 2 or more <li> steps")
+            for li in steps:
+                if "dec" in li.classes and not li.find(lambda n: "exit" in n.classes):
+                    self.err(li.line, 'decision step has no <span class="exit" data-on="no"> for its other branch')
+
     def check_questions(self):
         questions = self.main.find(lambda n: n.tag == "fieldset" and "q" in n.classes)
         for q in questions:
@@ -275,15 +294,8 @@ class Sheet:
                 pills = cells[-1].find(lambda n: "pill" in n.classes) if cells else []
                 if not pills:
                     self.err(r.line, f"{rid or kind + ' row'} has no status pill in its last column")
-                elif self.name == "build.html" and pills[0].text().strip().lower() in OPEN_STATUSES:
+                elif self.phase == "build" and pills[0].text().strip().lower() in OPEN_STATUSES:
                     self.err(r.line, f'{rid} is still "{pills[0].text().strip()}"; build needs pass, fail or untested')
-
-    def check_size(self):
-        features = max(1, len(self.defined.get("M", ())))
-        for prefix, limit in LIMITS.items():
-            count = len(self.defined.get(prefix, ()))
-            if count > limit * features:
-                self.warn(self.main.line, f"{count} {prefix}# items for {features} micro feature(s), limit {limit} each; split into more micro features")
 
     _cache = {}
 
@@ -301,26 +313,43 @@ def record_number(sheet):
     return m.group(1) if m else None
 
 
-def mentions(sheet, ident):
-    return ident in sheet.ids or bool(sheet.main.find(lambda n: n.tag == "a" and n.attrs.get("href", "").endswith("#" + ident)))
+def mentions(pages, ident):
+    return any(ident in p.ids or p.main.find(lambda n: n.tag == "a" and n.attrs.get("href", "").endswith("#" + ident)) for p in pages)
+
+
+def defined(pages, prefix):
+    return sorted({i for p in pages for i in p.defined.get(prefix, ())}, key=lambda i: int(i[1:]))
 
 
 def check_record(sheets, report):
     by = {s.name: s for s in sheets if s.main}
-    numbers = {s.name: record_number(s) for s in by.values()}
+    numbers = {name: record_number(s) for name, s in by.items() if name in SHEET_NO}
     if len(set(numbers.values())) > 1:
         report.append((str(next(iter(by.values())).path.parent), "error", f"record numbers differ across sheets: {numbers}"))
+    phase = {ph: [s for s in by.values() if s.phase == ph] for ph in PHASES}
+    for ph, book in PHASES.items():
+        main = by.get(f"{ph}.html")
+        if not main:
+            continue
+        for slug, name in book["pages"][1:]:
+            if f"{ph}-{slug}.html" not in by:
+                main.err(main.main.line, f"{ph}.html has no {ph}-{slug}.html page ({name})")
+        features = max(1, len(defined(phase[ph], "M")))
+        for prefix, limit in LIMITS.items():
+            count = len(defined(phase[ph], prefix))
+            if count > limit * features:
+                main.warn(main.main.line, f"{count} {prefix}# items for {features} micro feature(s), limit {limit} each; split into more micro features")
     adr, explore, build = by.get("adr.html"), by.get("explore.html"), by.get("build.html")
     if adr and build:
         for prefix in "ETC":
-            for ident in sorted(adr.defined.get(prefix, ()), key=lambda i: int(i[1:])):
-                if not mentions(build, ident):
-                    build.err(build.main.line, f"{ident} is in adr.html but build.html never mentions it")
+            for ident in defined(phase["adr"], prefix):
+                if not mentions(phase["build"], ident):
+                    build.err(build.main.line, f"{ident} is in the ADR but no build page mentions it")
     if explore and adr:
         for prefix, what in (("Q", "answers"), ("M", "micro features"), ("E", "edge cases")):
-            for ident in sorted(explore.defined.get(prefix, ()), key=lambda i: int(i[1:])):
-                if not mentions(adr, ident):
-                    adr.warn(adr.main.line, f"{ident} from explore.html is missing from the ADR {what}")
+            for ident in defined(phase["explore"], prefix):
+                if not mentions(phase["adr"], ident):
+                    adr.warn(adr.main.line, f"{ident} from explore is missing from the ADR {what}")
 
 
 def main(argv):
@@ -333,7 +362,7 @@ def main(argv):
         if p.is_dir():
             files = [p / s for s in SHEETS if (p / s).exists()]
             if not files:
-                report.append((str(p), "error", "no explore.html, adr.html or build.html in this folder"))
+                report.append((str(p), "error", "no Blueprint pages (explore.html, adr.html, ...) in this folder"))
         elif p.exists():
             files = [p]
         else:

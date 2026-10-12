@@ -51,7 +51,7 @@ main() {
   rec=$(dirname "$explore")
   status=0
   python3 "$root/skills/blueprint/check.py" "$rec" || status=1
-  (cd "$root" && node tests/browser.mjs "$work/$rec"/{explore,adr,build}.html) || status=1
+  (cd "$root" && node tests/browser.mjs "$work/$rec"/{explore,adr,build}*.html) || status=1
   exit $status
 }
 main "$@"

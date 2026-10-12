@@ -1,0 +1,26 @@
+<section id="edge-cases">
+  <h2>Edge cases</h2>
+  <div class="scroll"><table class="cases">
+    <thead><tr><th>ID</th><th>Scenario</th><th>Expected</th><th>Handled by</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr id="E1"><td><span class="id">E1</span></td><td>Empty list</td><td>Prints <code>[]</code>, exit 0</td><td><a class="id" href="adr.html#D2">D2</a></td><td><span class="pill">planned</span></td></tr>
+      <tr id="E2"><td><span class="id">E2</span></td><td>Title "café ☕"</td><td>Printed as UTF-8</td><td><a class="id" href="adr.html#D1">D1</a></td><td><span class="pill">planned</span></td></tr>
+      <tr id="E3"><td><span class="id">E3</span></td><td>Store file missing</td><td>Prints <code>[]</code>, exit 0</td><td><a class="id" href="adr-design.html#S5">S5</a></td><td><span class="pill">planned</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="matrix">
+  <h2>Case matrix</h2>
+  <div class="scroll"><table class="matrix">
+    <thead>
+      <tr><th rowspan="2">Case</th><th colspan="2" class="grp">Conditions</th><th colspan="2" class="grp">Outcome</th></tr>
+      <tr><th>Store exists</th><th>Has items</th><th>Expected</th><th>Result</th></tr>
+    </thead>
+    <tbody>
+      <tr id="C1"><th scope="row"><span class="id">C1</span> Normal</th><td class="y">yes</td><td class="y">yes</td><td>JSON array of items</td><td><span class="pill">planned</span></td></tr>
+      <tr id="C2"><th scope="row"><span class="id">C2</span> Empty</th><td class="y">yes</td><td class="n">no</td><td><code>[]</code></td><td><span class="pill">planned</span></td></tr>
+      <tr id="C3"><th scope="row"><span class="id">C3</span> No store</th><td class="n">no</td><td class="any">—</td><td><code>[]</code></td><td><span class="pill">planned</span></td></tr>
+    </tbody>
+  </table></div>
+</section>

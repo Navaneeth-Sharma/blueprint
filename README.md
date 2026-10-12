@@ -4,7 +4,7 @@
 
 **Explore → Decide → Build, with a sheet you can actually review at every step.**
 
-Blueprint is a skill for coding agents (Claude Code, omp, and anything else that loads `SKILL.md` folders). It runs a change through three phases and writes one HTML sheet per phase: the research and your open questions, then the architecture decision record, then what was built and how it was verified. Each sheet has a block diagram, a sequence diagram, edge cases and a case matrix, drawn in plain HTML and CSS. There is no Mermaid and no image export.
+Blueprint is a skill for coding agents (Claude Code, omp, and anything else that loads `SKILL.md` folders). It runs a change through three phases: the research and your open questions, then the architecture decision record, then what was built and how it was verified. Each phase is a few short, linked HTML pages rather than one long document: an overview, a **Product view** (who it's for, the success metric, the product decisions, the launch), a **Design** page (block, sequence and flow diagrams, plus the interfaces that change), and the edge cases with a case matrix. Everything is drawn in plain HTML and CSS. There is no Mermaid and no image export.
 
 ![An ADR sheet: title block, phase stepper and summary](docs/sheet-light.png)
 
@@ -23,16 +23,20 @@ An agent's plan usually lives in terminal scrollback. It's hard to review, it dr
 
 | Phase | You run | It writes | It stops when |
 |---|---|---|---|
-| 1 Explore | `/blueprint explore <topic>` | `explore.html`: micro features, current flow, findings with `file:line` sources, options, early edge cases, and questions with a recommended answer | you pick answers on the page. They save as you go, so next you just run decide |
-| 2 Decide | `/blueprint decide` | `adr.html`: decisions, target architecture, sequence diagrams (happy path and failures), edge cases, case matrix, task plan, rollout and rollback | you accept the ADR |
-| 3 Build | `/blueprint build` | `build.html`: planned vs built, as-built diagrams, a real result for every edge case and matrix case, command evidence, follow-ups | every case has a result |
+| 1 Explore | `/blueprint explore <topic>` | **Overview** (micro features, findings with `file:line` sources, options, questions with a recommended answer) · **Product view** (users and pain, success metric, scope, product calls) · **Design** of today · early **Cases** | you pick answers on the page. They save as you go, so next you just run decide |
+| 2 Decide | `/blueprint decide` | **Decisions** · **Product view** (experience and exact copy, product decisions, success, launch) · **Design** of the target (architecture, sequences with failure paths, logic flow, interfaces and data) · **Cases** (edge cases, case matrix) · **Plan** (tasks, rollout, rollback) | you accept the ADR |
+| 3 Build | `/blueprint build` | **Results** (planned vs built, follow-ups) · **Product view** (what users get, decisions held, measurement, launch state) · **Design** as built · **Cases** with a real result each · **Evidence** | every case has a result |
 
-Records live in your repo at `docs/adr/NNNN-slug/{explore,adr,build}.html`, next to an `index.html` that opens the furthest phase. Each sheet is a single self-contained file.
+Records live in your repo at `docs/adr/NNNN-slug/`, one self-contained file per page (`adr.html`, `adr-product.html`, `adr-design.html`, …), next to an `index.html` that opens the furthest phase. A Pages bar on every page links the phase's pages and the earlier phases.
 
 <table>
 <tr>
 <td width="50%"><img src="docs/architecture-light.png" alt="Block diagram with new, changed, unchanged, external and removed parts"></td>
 <td width="50%"><img src="docs/flows-dark.png" alt="Sequence diagram with lifelines, replies, self-calls and alt/else frames, in dark mode"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/product-light.png" alt="Product view: who, experience, decisions, success metric, scope and launch"></td>
+<td width="50%"><img src="docs/logic-light.png" alt="Logic flow: guards top to bottom, each no-branch ending in an exact result and its edge case"></td>
 </tr>
 </table>
 
@@ -40,7 +44,7 @@ Records live in your repo at `docs/adr/NNNN-slug/{explore,adr,build}.html`, next
 
 ## Examples
 
-These are real records the agents wrote while Blueprint was being tested. They're unedited, apart from being re-wrapped in the current theme and, on the older explore sheets, given the answers status line the template gained later. One local working-directory path in an evidence command is shortened to `/work/shorty`.
+These are real records the agents wrote while Blueprint was being tested, before records were split into pages, so each phase is still one long sheet. They're unedited, apart from being re-wrapped in the theme of that time and, on the older explore sheets, given the answers status line the template gained later. One local working-directory path in an evidence command is shortened to `/work/shorty`.
 
 | Record | Agent | What it shows |
 |---|---|---|
@@ -91,19 +95,20 @@ The skill folder contains everything the agent uses:
 | File | What it does |
 |---|---|
 | `SKILL.md` | The phases, gates, ID rules, micro-feature focus and detail cues |
-| `template.html` | The theme and every component: title block, phase stepper, summary, callouts, findings, options, questions with Copy answers, block diagram, sequence diagram, edge-case table, case matrix, planned vs built, evidence |
+| `template.html` | The theme and every component: title block, phase stepper, pages bar, summary, product view, callouts, findings, options, questions with Copy answers, block diagram, sequence diagram, logic flow, interfaces table, edge-case table, case matrix, planned vs built, evidence |
 | `new.sh` | Wraps the agent's `<main>` content in the theme, so CSS is never retyped and every sheet looks the same. Refuses empty input or a full page |
 | `check.py` | Lints a record before each gate |
 | `serve.py` | Serves records locally and saves the picks made on an explore page to `answers.json` |
 
 `check.py` catches the mistakes agents actually make:
 
-- broken ID links, including links between sheets, and ID chips whose text doesn't match their target
+- a phase with a missing page, and a Design page without a block, a sequence and a flow diagram
+- broken ID links, including links between pages, and ID chips whose text doesn't match their target
 - classes that aren't in the theme, and any added `<style>`, `<script>` or inline CSS
-- sequence steps that point at a missing lifeline, and an `--n` that doesn't match the actor count
+- sequence steps that point at a missing lifeline, an `--n` that doesn't match the actor count, and flow decisions with no exit for their no branch
 - table rows with the wrong number of cells, and matrices without Expected and Result columns
 - edge cases with no status, and build sheets that still say "planned"
-- anything in the ADR that the build report never mentions, and record numbers that differ between sheets
+- anything in the ADR that no build page mentions, and record numbers that differ between phases
 - micro features that have grown too big (warning only)
 
 ```sh
@@ -114,11 +119,11 @@ python3 skills/blueprint/check.py docs/adr/0007-webhook-dedupe
 
 ```sh
 npm ci && npx playwright install chromium webkit firefox
-python3 -m unittest discover tests -v   # new.sh, check.py, serve.py, install.sh: 31 tests, including 38 lint-rule cases
-node tests/browser.mjs                  # every sheet × Chromium, WebKit, Firefox × desktop, phone × light, dark
+python3 -m unittest discover tests -v   # new.sh, check.py, serve.py, install.sh: 33 tests, including 44 lint-rule cases
+node tests/browser.mjs                  # every page × Chromium, WebKit, Firefox × desktop, phone × light, dark
 ```
 
-The browser test measures the rendered pages. It checks that every sequence arrow starts and ends on the right lifeline and points the right way, that the page never scrolls sideways on a phone, that text meets WCAG AA contrast in both themes, that an explicit theme choice overrides the OS setting, that the sheet index and tallies are correct, and that Copy answers copies what you picked. It also checks that picks save and come back after a reload in all three places: `answers.json` through `serve.py`, browser storage, and the claude.ai database (through a stand-in for the artifact runtime). Pass sheet paths to test your own records: `node tests/browser.mjs docs/adr/*/*.html`.
+The browser test measures the rendered pages. It checks that every sequence arrow starts and ends on the right lifeline and points the right way, that flow steps sit on one spine and no exit overlaps another box, that the pages bar marks the current page and links only to pages that exist, that the page never scrolls sideways on a phone, that text meets WCAG AA contrast in both themes, that an explicit theme choice overrides the OS setting, that the sheet index and tallies are correct, and that Copy answers copies what you picked. It also checks that picks save and come back after a reload in all three places: `answers.json` through `serve.py`, browser storage, and the claude.ai database (through a stand-in for the artifact runtime). Pass page paths to test your own records: `node tests/browser.mjs docs/adr/*/*.html`.
 
 **End-to-end runs with a real agent** (these use your login and cost tokens):
 

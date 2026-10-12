@@ -1,6 +1,6 @@
 #!/bin/sh
 # Wrap the content of <main> in the Blueprint theme and write a standalone sheet.
-# usage: sh new.sh <record-dir>/<explore|adr|build>.html "<title>" < body.html
+# usage: sh new.sh <record-dir>/<page>.html "<title>" < body.html   (page: explore, adr-design, build-cases, ...)
 set -e
 die() { echo "new.sh: $*" >&2; exit 1; }
 [ $# -eq 2 ] || die 'usage: sh new.sh <out.html> "<title>" < body.html'
@@ -13,9 +13,10 @@ if printf '%s' "$body" | grep -qiE '<(!doctype|html|head|body|main)[ >]'; then
 fi
 title_html=$(printf '%s' "$2" | tr '\n\r' '  ' | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g')
 title_sed=$(printf '%s' "$title_html" | sed 's/[&|\\]/\\&/g')
+page=$(basename "$out" .html | tr -cd 'A-Za-z0-9_-')  # names the page for the pages nav
 mkdir -p "$(dirname "$out")"
 {
-  sed '/<main/q' "$here/template.html" | sed "s|<title>[^<]*</title>|<title>$title_sed</title>|"
+  sed '/<main/q' "$here/template.html" | sed -e "s|<title>[^<]*</title>|<title>$title_sed</title>|" -e "s|^<body>$|<body data-page=\"$page\">|"
   printf '%s\n' "$body"
   printf '</main>\n</div>\n</body>\n</html>\n'
 } > "$out"

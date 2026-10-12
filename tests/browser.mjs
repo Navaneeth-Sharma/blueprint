@@ -3,7 +3,7 @@
 // usage: node tests/browser.mjs [sheet.html ...]   (default: the template and the fixture record)
 import { chromium, webkit, firefox } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,13 +12,17 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'tests', 'out');
 mkdirSync(out, { recursive: true });
 
+// Every page of the fixture record; explore.html comes first.
 function fixtureRecord() {
   const rec = join(mkdtempSync(join(tmpdir(), 'bp-')), '0001-json-output');
-  for (const s of ['explore', 'adr', 'build']) {
-    const body = readFileSync(join(root, 'tests/fixtures/record', `${s}.body.html`), 'utf8');
+  const fixtures = join(root, 'tests/fixtures/record');
+  const pages = readdirSync(fixtures).filter(f => f.endsWith('.body.html')).map(f => f.replace('.body.html', ''))
+    .sort((a, b) => (b === 'explore') - (a === 'explore') || a.localeCompare(b));
+  for (const s of pages) {
+    const body = readFileSync(join(fixtures, `${s}.body.html`), 'utf8');
     execFileSync('sh', [join(root, 'skills/blueprint/new.sh'), join(rec, `${s}.html`), 'ADR-0001 JSON output'], { input: body });
   }
-  return ['explore', 'adr', 'build'].map(s => join(rec, `${s}.html`));
+  return pages.map(s => join(rec, `${s}.html`));
 }
 
 const files = process.argv.length > 2 ? process.argv.slice(2).map(f => resolve(f)) : [join(root, 'skills/blueprint/template.html'), ...fixtureRecord()];
@@ -77,6 +81,27 @@ function inspect({ scheme, wide, paper }) {
     for (let i = 1; i < boxes.length; i++) if (boxes[i].left < boxes[i - 1].right - 1) fails.push(`tier "${tier.dataset.tier}" has overlapping nodes`);
   }
 
+  // Flow diagrams: steps sit on one spine, and no exit runs into a step or another exit.
+  for (const fig of document.querySelectorAll('.flow')) {
+    const steps = [...fig.querySelectorAll('ol > li')].map(li => li.getBoundingClientRect());
+    const spine = steps[0].left + steps[0].width / 2;
+    steps.forEach((s, i) => { if (!near(s.left + s.width / 2, spine)) fails.push(`flow step ${i + 1} is off the spine`); });
+    const exits = [...fig.querySelectorAll('.exit')].map(e => e.getBoundingClientRect());
+    const hit = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+    exits.forEach((e, i) => {
+      if (steps.some(s => hit(e, s)) || exits.some((o, j) => j !== i && hit(e, o))) fails.push(`flow exit ${i + 1} overlaps another box`);
+    });
+  }
+
+  // Pages nav: on a record page, one link per page of the phase and exactly one marked current.
+  const page = document.body.dataset.page;
+  const nav = document.querySelector('nav.pages');
+  if (page && /^(explore|adr|build)(-|$)/.test(page)) {
+    if (!nav) fails.push(`no pages nav on ${page}`);
+    else if (nav.querySelectorAll('[aria-current="page"]').length !== 1) fails.push('pages nav marks no current page, or several');
+    else if (nav.querySelector('[aria-current="page"]').getAttribute('href') !== `${page}.html`) fails.push(`pages nav marks the wrong page as current on ${page}`);
+  } else if (nav) fails.push('pages nav on a page that is not part of a record');
+
   // Sheet index and tallies.
   const heads = document.querySelectorAll('main section > h2');
   const links = document.querySelectorAll('#toc a');
@@ -108,7 +133,7 @@ function inspect({ scheme, wide, paper }) {
   };
   const probes = ['main p', '.tldr dt', 'thead th', '.id', '.pill', '.pill.pass', '.pill.fail', '.pill.warn', '.pill.info', '.sev.high', '.sev.med', '.sev.low',
     '.callout > b', '.callout.risk > b', '.callout.assume > b', '.callout.ok > b', '.tb-phases li', '.tb-phases li.now > :first-child', '.tb-no', '.btn',
-    '.msg', '.msg.reply', '.node small', '.matrix td.y', '.matrix td.n', '.q em', '.tally', '.seq-note', '.tag', '#toc a', '.ledger cite', '.ledger .meta'];
+    '.msg', '.msg.reply', '.node small', '.flow li', '.flow li.dec', '.flow .exit', '.pages > b', '.pages a', '.pages [aria-current]', '.matrix td.y', '.matrix td.n', '.q em', '.tally', '.seq-note', '.tag', '#toc a', '.ledger cite', '.ledger .meta'];
   for (const sel of probes) {
     const el = document.querySelector(sel);
     if (!el || getComputedStyle(el).display === 'none') continue;
@@ -149,6 +174,9 @@ for (const [name, type] of Object.entries(browsers)) {
         if (flipped !== PAPER[flip]) fails.push(`data-theme="${flip}" gives background ${flipped}`);
 
         if (await page.$('#copy-answers')) fails.push(...await copyAnswers(page));
+        for (const href of await page.$$eval('nav.pages a', as => as.map(a => a.getAttribute('href')))) {
+          if (!existsSync(join(dirname(file), href))) fails.push(`pages nav links to ${href}, which doesn't exist`);
+        }
         await page.screenshot({ path: join(out, `${basename(dirname(file))}-${basename(file, '.html')}-${name}-${viewport.width}-${scheme}.png`), fullPage: true });
         const label = `${name.padEnd(8)} ${String(viewport.width).padStart(4)} ${scheme.padEnd(5)} ${basename(dirname(file))}/${basename(file)}`;
         if (fails.length) { failed++; console.log(`✗ ${label}\n    ${fails.join('\n    ')}`); } else console.log(`✓ ${label}`);
