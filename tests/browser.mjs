@@ -234,7 +234,8 @@ async function drawer(page) {
   await page.click('#menu');
   if (!await open()) fails.push('the menu button does not open the drawer');
   if (await page.getAttribute('#menu', 'aria-expanded') !== 'true') fails.push('aria-expanded is not true on an open drawer');
-  await page.waitForTimeout(350);
+  // Wait for the slide-in to land rather than a fixed sleep: a cold WebKit context on CI can take longer than 0.2 s.
+  await page.waitForFunction(() => document.getElementById('side').getBoundingClientRect().left >= -1, null, { timeout: 3000 }).catch(() => {});
   const settled = await page.$eval('#side', e => e.getBoundingClientRect());
   if (settled.left < -1 || settled.right > 390) fails.push(`open drawer sits at ${Math.round(settled.left)}..${Math.round(settled.right)}`);
   if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) fails.push('open drawer makes the page scroll sideways');
