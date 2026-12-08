@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "blueprint"
 FIXTURE = ROOT / "tests" / "fixtures" / "record"
 SHEETS = ("explore", "adr", "build")
-PAGES = sorted(f.name.removesuffix(".body.html") for f in FIXTURE.glob("*.body.html"))  # adr, adr-cases, ...
 
 
 def run(cmd, stdin="", env=None, cwd=None):
@@ -37,9 +36,9 @@ class Tmp(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
 
     def build_record(self, edits=(), sheets=SHEETS):
-        """Assemble every page of the given phases, applying (page, old, new) edits to the bodies first."""
+        """Assemble the page of each given phase, applying (page, old, new) edits to the bodies first."""
         rec = self.tmp / "docs" / "adr" / "0001-json-output"
-        for sheet in (p for p in PAGES if p.split("-")[0] in sheets):
+        for sheet in sheets:
             body = (FIXTURE / f"{sheet}.body.html").read_text()
             for target, old, new in edits:
                 if target == sheet:
@@ -67,14 +66,17 @@ class NewSh(Tmp):
         out = self.tmp / "adr.html"
         new_sheet(out, "T", "<p>x</p>")
         head = lambda text: text.split("<main>")[0].split("<title>")[1].split("</title>", 1)[1]
-        self.assertEqual(head(out.read_text()).replace('<body data-page="adr">', "<body>"), head((SKILL / "template.html").read_text()))
+        self.assertEqual(head(out.read_text()), head((SKILL / "template.html").read_text()))
+        self.assertNotIn("data-page", out.read_text())
 
-    def test_body_names_the_page(self):
-        for name, want in (("adr-design.html", "adr-design"), ("we ird$.html", "weird")):
-            with self.subTest(name=name):
-                out = self.tmp / name
-                new_sheet(out, "T", "<p>x</p>")
-                self.assertIn(f'<body data-page="{want}">', out.read_text())
+    def test_search_summary_is_optional_and_escaped(self):
+        out = self.tmp / "s.html"
+        r = run(["sh", str(SKILL / "new.sh"), str(out), "T", 'A & B "q" <c> | \\ x\ny'], stdin="<p>x</p>")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('<title>T</title><meta name="claude:search" content="A &amp; B &quot;q&quot; &lt;c> | \\ x y">', out.read_text())
+        self.assertEqual(out.read_text().count("claude:search"), 1)
+        new_sheet(out, "T", "<p>x</p>")
+        self.assertNotIn("claude:search", out.read_text())
 
     def test_title_is_escaped(self):
         cases = {
@@ -114,11 +116,11 @@ class NewSh(Tmp):
                 self.assertIn("only what goes inside <main>", r.stderr)
 
     def test_header_tag_is_not_mistaken_for_head(self):
-        r = new_sheet(self.tmp / "h.html", "T", '<header class="tb"></header>')
+        r = new_sheet(self.tmp / "h.html", "T", '<header class="band"></header>')
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_usage_errors(self):
-        for args in ([], ["only-one.html"], ["a.html", "b", "c"]):
+        for args in ([], ["only-one.html"], ["a.html", "b", "c", "d"]):
             r = run(["sh", str(SKILL / "new.sh"), *args])
             self.assertEqual(r.returncode, 1)
             self.assertIn("usage:", r.stderr)
@@ -133,7 +135,7 @@ class NewSh(Tmp):
         index = rec / "index.html"
         new_sheet(rec / "explore.html", "T", "<p>x</p>")
         self.assertIn("url=explore.html", index.read_text())
-        new_sheet(rec / "adr-design.html", "T", "<p>x</p>")
+        new_sheet(rec / "notes.html", "T", "<p>x</p>")
         self.assertIn("url=explore.html", index.read_text())
         new_sheet(rec / "adr.html", "T", "<p>x</p>")
         self.assertIn("url=adr.html", index.read_text())
@@ -168,58 +170,62 @@ class CheckPy(Tmp):
         self.assertEqual(out, "")
 
     def test_each_rule(self):
-        seq_adr = '<div class="msg" style="--from:1;--to:2">load()</div>'
-        d1 = '<td><a class="id" href="#D1">D1</a></td></tr></tbody>'
+        seq = '<div class="msg" style="--from:1;--to:2">load()</div>'
+        chip = '<a class="id" href="#D1">D1</a> done items'
         cases = [
             # (edits, expected level, expected message fragment)
-            ([("adr", d1, d1.replace("D1", "D9"))], "error", 'broken link "#D9"'),
-            ([("adr", d1, d1.replace(">D1<", ">D2<"))], "error", 'ID chip says "D2" but points at #D1'),
-            ([("adr-cases", 'href="adr-design.html#S5">S5', 'href="adr-design.html#S9">S9')], "error", 'broken link "adr-design.html#S9"'),
-            ([("adr-plan", '<div class="callout ok">', '<div class="callout danger">')], "error", 'class "danger" is not in the theme'),
-            ([("adr-plan", '<section id="consequences">', '<style>p{color:red}</style><section id="consequences">')], "error", "<style> inside the sheet"),
-            ([("adr-plan", '<section id="consequences">', '<script>alert(1)</script><section id="consequences">')], "error", "<script> inside the sheet"),
-            ([("adr-design", 'style="--n:3"', 'style="--n:3;color:red"')], "error", "inline style may only set"),
-            ([("adr-design", '<div class="node chg">', '<div class="node chg" style="width:10px">')], "error", "inline style may only set"),
-            ([("adr-design", 'style="--n:3"', 'style="--n:4"')], "error", "--n is 4 but .seq-actors has 3 actors"),
-            ([("adr-design", 'style="--n:3"', 'style="--n:x"')], "error", "sequence diagram needs"),
-            ([("adr-design", seq_adr, '<div class="msg" style="--from:1;--to:5">load()</div>')], "error", "--from/--to must be 0..2"),
-            ([("adr-design", seq_adr, '<div class="msg" style="--from:1;--to:1">load()</div>')], "error", "--from equals --to"),
-            ([("adr-design", seq_adr, '<div class="msg" style="--from:1">load()</div>')], "error", "message is missing --to"),
-            ([("adr-design", seq_adr, '<div class="msg" style="--from:a;--to:2">load()</div>')], "error", "step needs integer --from"),
-            ([("adr-design", 'class="seq-note" style="--from:1;--to:2"', 'class="seq-note" style="--from:2;--to:1"')], "error", "note needs --to >= --from"),
-            ([("adr-design", seq_adr, '<div class="msg" id="S2" style="--from:1;--to:2">load()</div>')], "warn", "remove the id on .msg"),
-            ([("adr-design", 'data-tier="CLI"', "")], "error", "tier needs a data-tier"),
-            ([("explore-design", '<figure class="flow">', '<figure>')], "error", 'the Design page has no flow diagram (class "flow")'),
-            ([("adr-design", '<figure class="seq" style="--n:3">', '<figure>')], "error", "the Design page has no sequence diagram"),
-            ([("build-design", '<figure class="arch">', '<figure>')], "error", "the Design page has no block diagram"),
-            ([("build-design", '<span class="exit" data-on="no"><code>[]</code>, exit 0</span>', "")], "error", "decision step has no"),
-            ([("build-design", '<li class="start">todo list --json</li>', ""), ("build-design", '<li class="end">JSON array, exit 0</li>', "")], "error", "flow diagram needs an <ol> with 2 or more"),
-            ([("adr-plan", '<section id="consequences">', "<section>")], "error", "<section> needs an id"),
-            ([("adr-plan", '<h2>Consequences</h2>', "<p>no heading</p>")], "error", "<section> must start with an <h2>"),
-            ([("adr-plan", '<section id="consequences">', '<section id="plan">')], "error", 'duplicate id "plan"'),
-            ([("adr-cases", '<td><span class="pill">planned</span></td></tr>\n      <tr id="E2">', "<td>—</td></tr>\n      <tr id=\"E2\">")], "error", "E1 has no status pill"),
-            ([("adr-cases", '<tr id="E2">', '<tr id="edge-2">')], "error", 'cases row needs id="E<n>"'),
-            ([("adr-cases", "<th>Expected</th><th>Result</th>", "<th>Outcome</th><th>Status</th>")], "error", "last two columns must be Expected and Result"),
-            ([("adr-cases", '<td class="y">yes</td><td class="y">yes</td>', '<td class="y">yes</td>')], "error", "row has 4 cells but the header has 5 columns"),
-            ([("adr", '<header class="tb">', '<p>intro</p><header class="tb">')], "error", "first element in <main> must be the title block"),
-            ([("adr", "<h1>JSON output for todo list</h1>", "")], "error", "title block is missing its <h1>"),
-            ([("adr", '<span class="tb-no">ADR-0001</span>', "")], "error", "missing its record number"),
-            ([("adr", '<li><span>Build</span>', '<li class="now"><span>Build</span>')], "error", "more than one phase is marked .now"),
-            ([("adr", '<li><span>Build</span><small>next</small></li>', "")], "error", "phase stepper needs 3 steps, found 2"),
-            ([("adr", "<b>2<small>/3</small></b>", "<b>1<small>/3</small></b>")], "warn", "adr.html should say Sheet 2/3"),
+            ([("adr", chip, chip.replace("D1", "D9"))], "error", 'broken link "#D9"'),
+            ([("adr", chip, chip.replace(">D1<", ">D2<"))], "error", 'ID chip says "D2" but points at #D1'),
             ([("adr", 'href="explore.html#F1">F1', 'href="explore.html#F9">F9')], "error", 'broken link "explore.html#F9"'),
-            ([("build-cases", '<span class="pill">untested</span></td></tr>\n    </tbody>\n  </table></div>\n</section>\n\n<section id="matrix">',
-               '<span class="pill">planned</span></td></tr>\n    </tbody>\n  </table></div>\n</section>\n\n<section id="matrix">')], "error", 'E3 is still "planned"'),
-            ([("build", '<a class="id" href="adr-plan.html#T2">T2</a>', "T-two")], "error", "T2 is in the ADR but no build page mentions it"),
-            ([("build", '<span class="tb-no">ADR-0001</span>', '<span class="tb-no">ADR-0002</span>')], "error", "record numbers differ"),
-            ([("adr", '<a class="id" href="explore.html#Q1">Q1</a>', "Q-one")], "warn", "Q1 from explore is missing from the ADR answers"),
-            ([("adr", '<li id="M1">', '<li id="M-one">')], "warn", "M1 from explore is missing"),
-            ([("explore", '<input type="radio" name="Q1" id="Q1-B">', '<input type="radio" name="Q1">')], "error", "every answer radio needs an id"),
-            ([("explore", '<fieldset class="q" id="Q1">', '<fieldset class="q" id="question-1">')], "error", 'question needs id="Q<n>"'),
-            ([("explore", '<p class="answers-status" id="answers-status">Your picks are kept in this browser only.</p>', "")], "warn", "questions have no #answers-status"),
+            ([("adr", '<div class="callout ok">', '<div class="callout danger">')], "error", 'class "danger" is not in the theme'),
+            ([("adr", '<section id="risks">', '<style>p{color:red}</style><section id="risks">')], "error", "<style> inside the sheet"),
+            ([("adr", '<section id="risks">', '<script>alert(1)</script><section id="risks">')], "error", "<script> inside the sheet"),
+            ([("adr", 'style="--n:3"', 'style="--n:3;color:red"')], "error", "inline style may only set"),
+            ([("adr", '<div class="node chg o1">', '<div class="node chg o1" style="width:10px">')], "error", "inline style may only set"),
+            ([("adr", 'style="--n:3"', 'style="--n:4"')], "error", "--n is 4 but .seq-actors has 3 actors"),
+            ([("adr", 'style="--n:3"', 'style="--n:x"')], "error", "sequence diagram needs"),
+            ([("adr", seq, '<div class="msg" style="--from:1;--to:5">load()</div>')], "error", "--from/--to must be 0..2"),
+            ([("adr", seq, '<div class="msg" style="--from:1;--to:1">load()</div>')], "error", "--from equals --to"),
+            ([("adr", seq, '<div class="msg" style="--from:1">load()</div>')], "error", "message is missing --to"),
+            ([("adr", seq, '<div class="msg" style="--from:a;--to:2">load()</div>')], "error", "step needs integer --from"),
+            ([("adr", 'class="seq-note" style="--from:1;--to:2"', 'class="seq-note" style="--from:2;--to:1"')], "error", "note needs --to >= --from"),
+            ([("adr", seq, '<div class="msg" id="S2" style="--from:1;--to:2">load()</div>')], "warn", "remove the id on .msg"),
+            ([("adr", 'data-tier="CLI"', "")], "error", "tier needs a data-tier"),
+            ([("adr", '<span class="exit" data-on="no"><code>[]</code>, exit 0 · <a class="id" href="#E3">E3</a></span>', "")], "error", "decision step has no"),
+            ([("build", '<li class="start">todo list --json</li>', ""), ("build", '<li class="end">JSON array, exit 0</li>', "")], "error", "flow diagram needs an <ol> with 2 or more"),
+            # a phase page needs the band, every required section and all three diagrams
+            ([("adr", '<header class="band">', '<p>intro</p><header class="band">')], "error", "first element in <main> must be the header band"),
+            ([("adr", '<header class="band">', "<div>")], "error", "first element in <main> must be the header band"),
+            ([("adr", "<h1>JSON output for todo list</h1>", "")], "error", "header band is missing its <h1>"),
+            ([("adr", '<p class="band-no">ADR-0001 · Decide · Rev B</p>', "")], "error", "missing its record number (.band-no)"),
+            ([("adr", '<ol class="phases">', "<ol>")], "error", "missing its phase stepper (.phases)"),
+            ([("adr", '<dl class="band-meta">', "<dl>")], "error", "missing its meta fields (.band-meta)"),
+            ([("adr", "<li>Build</li>", '<li class="now">Build</li>')], "error", "more than one phase is marked .now"),
+            ([("adr", "<li>Build</li>", "")], "error", "phase stepper needs 3 steps, found 2"),
+            ([("adr", '<section id="changes">', '<section id="change-list">')], "error", 'the adr page has no section id="changes"'),
+            ([("explore", '<section id="questions">', '<section id="asks">')], "error", 'the explore page has no section id="questions"'),
+            ([("build", '<section id="evidence">', '<section id="proof">')], "error", 'the build page has no section id="evidence"'),
+            ([("adr", '<figure class="flow">', "<figure>")], "error", 'the adr page has no flow diagram (class "flow")'),
+            ([("adr", '<figure class="seq" style="--n:3">', "<figure>")], "error", 'the adr page has no sequence diagram (class "seq")'),
+            ([("build", '<figure class="arch">', "<figure>")], "error", 'the build page has no block diagram (class "arch")'),
+            ([("explore", '<figure class="flow">', "<figure>")], "error", 'the explore page has no flow diagram'),
+            ([("adr", '<div class="node chg o1">', '<div class="node chg o3">')], "warn", 'owner class "o3" is not in the band\'s owners list'),
+            ([("adr", '<section id="risks">', "<section>")], "error", "<section> needs an id"),
+            ([("adr", "<h2>Risks and rollback</h2>", "<p>no heading</p>")], "error", "<section> must start with an <h2>"),
+            ([("adr", '<section id="risks">', '<section id="decision">')], "error", 'duplicate id "decision"'),
+            ([("adr", '<td><span class="pill">planned</span></td></tr>\n      <tr id="E2">', '<td>—</td></tr>\n      <tr id="E2">')], "error", "E1 has no status pill"),
+            ([("adr", '<tr id="E2">', '<tr id="edge-2">')], "error", 'cases row needs id="E<n>"'),
+            ([("adr", "<th>Expected</th><th>Result</th>", "<th>Outcome</th><th>Status</th>")], "error", "last two columns must be Expected and Result"),
+            ([("adr", '<td class="y">yes</td><td class="y">yes</td>', '<td class="y">yes</td>')], "error", "row has 4 cells but the header has 5 columns"),
+            ([("build", '<span class="pill">untested</span></td></tr>\n    </tbody>\n  </table></div>\n  <h3 id="matrix">',
+               '<span class="pill">planned</span></td></tr>\n    </tbody>\n  </table></div>\n  <h3 id="matrix">')], "error", 'E3 is still "planned"'),
+            ([("build", '<a class="id" href="adr.html#T2">T2</a>', "T-two")], "error", "T2 is in the ADR but no build page mentions it"),
+            ([("build", '<p class="band-no">ADR-0001 · Build', '<p class="band-no">ADR-0002 · Build')], "error", "record numbers differ"),
+            ([("adr", '<a class="id" href="explore.html#Q1">Q1</a>', "Q-one"), ("adr", '<a class="id" href="explore.html#Q1">Q1</a>', "Q-one")], "warn", "Q1 from explore is missing from the ADR answers"),
+            ([("adr", '<section id="M1">', '<section id="M-one">')], "warn", "M1 from explore is missing"),
         ]
         for edits, level, fragment in cases:
-            with self.subTest(fragment=fragment):
+            with self.subTest(fragment=fragment, edits=edits[0][1][:40]):
                 rec = self.build_record(edits)
                 code, out = check(rec)
                 self.assertIn(f": {level}: ", out)
@@ -227,20 +233,13 @@ class CheckPy(Tmp):
                 self.assertEqual(code, 1 if level == "error" else 0, out)
                 shutil.rmtree(self.tmp / "docs")
 
-    def test_every_page_of_a_phase_is_written(self):
-        rec = self.build_record()
-        (rec / "adr-product.html").unlink()
-        code, out = check(rec)
-        self.assertEqual(code, 1)
-        self.assertIn("error: adr.html has no adr-product.html page (Product view)", out)
-
     def test_links_to_sheets_not_written_yet(self):
-        rec = self.build_record([("adr", '<li><span>Build</span>', '<li><a href="build.html#E1">Build</a>')], sheets=("explore", "adr"))
+        rec = self.build_record([("adr", "<li>Build</li>", '<li><a href="build.html#E1">Build</a></li>')], sheets=("explore", "adr"))
         code, out = check(rec)
         self.assertEqual(code, 1)
         self.assertIn("error: links to build.html, which doesn't exist yet", out)
         shutil.rmtree(self.tmp / "docs")
-        rec = self.build_record([("adr", '<li><span>Build</span>', '<li><a href="build.html">Build</a>')], sheets=("explore", "adr"))
+        rec = self.build_record([("adr", "<li>Build</li>", '<li><a href="build.html">Build</a></li>')], sheets=("explore", "adr"))
         code, out = check(rec)
         self.assertEqual(code, 0)
         self.assertIn("warn: links to build.html, which doesn't exist yet", out)
@@ -252,8 +251,8 @@ class CheckPy(Tmp):
         self.assertIn("7 D# items for 1 micro feature(s), limit 5 each", out)
         self.assertEqual(code, 0)
         shutil.rmtree(self.tmp / "docs")
-        second = '<li id="M2"><span class="id">M2</span><div><p>x</p></div></li>'
-        code, out = check(self.build_record([edit, ("adr", '<li id="M1">', second + '<li id="M1">')]))
+        second = '<section id="M2"><h2>Flow 2</h2></section>'
+        code, out = check(self.build_record([edit, ("adr", '<section id="M1">', second + '<section id="M1">')]))
         self.assertNotIn("micro feature(s)", out)
 
     def test_single_sheet_and_bad_paths(self):

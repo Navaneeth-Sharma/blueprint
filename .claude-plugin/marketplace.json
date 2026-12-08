@@ -6,7 +6,7 @@
     {
       "name": "blueprint",
       "source": "./",
-      "description": "Explore → Decide (ADR) → Build, with short reviewable HTML pages for every phase.",
+      "description": "Explore → Decide (ADR) → Build, one reviewable HTML page per phase.",
       "version": "0.2.0"
     }
   ]

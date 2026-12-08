@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""Lint Blueprint pages before a review gate.
+"""Lint Blueprint pages (one per phase: explore.html, adr.html, build.html) before a review gate.
 
 usage: python3 check.py <record-dir | page.html> ...
 
 Prints `file:line: error|warn: message`. Exits 1 if any error was found.
 Warnings never fail: they flag things a reviewer should look at.
 """
-import json
 import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
 TEMPLATE = Path(__file__).with_name("template.html")
-# Each phase is a few pages: adr.html is the main one, adr-design.html etc. The list lives in the template's script.
-PHASES = json.loads(re.search(r"const PAGES = (\{.*\});", TEMPLATE.read_text()).group(1))
-PAGE_FILES = {f"{ph}-{slug}.html" if slug else f"{ph}.html": ph for ph, book in PHASES.items() for slug, _ in book["pages"]}
-SHEETS = tuple(PAGE_FILES)
-SHEET_NO = {f"{ph}.html": str(i) for i, ph in enumerate(PHASES, 1)}
+# One page per phase. Each page needs these sections, by id; the order on the page is the agent's.
+PHASES = {
+    "explore": ("product", "summary", "whole-flow", "micro", "findings", "options", "testing", "risks", "questions"),
+    "adr": ("product", "summary", "whole-flow", "changes", "testing", "risks", "decision"),
+    "build": ("product", "summary", "whole-flow", "built", "testing", "evidence", "risks"),
+}
+SHEETS = tuple(f"{ph}.html" for ph in PHASES)
+DIAGRAMS = (("arch", "block diagram"), ("seq", "sequence diagram"), ("flow", "flow diagram"))
+OWNER = re.compile(r"^o\d$")
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 # Per micro feature (M#). Past these, a micro feature has probably grown into several.
 LIMITS = {"D": 5, "E": 20, "C": 16, "T": 8}
@@ -100,7 +103,7 @@ def style_vars(node):
 class Sheet:
     def __init__(self, path, report):
         self.path, self.name, self.report = path, path.name, report
-        self.phase = PAGE_FILES.get(self.name)
+        self.phase = self.name[:-5] if self.name in SHEETS else None
         tree = Tree(path.read_text(encoding="utf-8"))
         mains = tree.root.find(lambda n: n.tag == "main")
         self.main = mains[0] if mains else None
@@ -132,40 +135,33 @@ class Sheet:
     def check(self, classes):
         if not self.main:
             return
-        if self.name in SHEET_NO or self.name not in PAGE_FILES:
-            self.check_title_block()
+        self.check_band()
         self.check_markup(classes)
+        self.check_owners()
         self.check_sections()
         self.check_links()
         self.check_sequences()
         self.check_flows()
-        self.check_questions()
         self.check_arch()
         self.check_tables()
 
-    def check_title_block(self):
+    def check_band(self):
         first = next(iter(self.main.elements()), None)
-        if not first or first.tag != "header" or "tb" not in first.classes:
-            self.err(self.main.line, 'the first element in <main> must be the title block <header class="tb">')
+        if not first or first.tag != "header" or "band" not in first.classes:
+            self.err(self.main.line, 'the first element in <main> must be the header band <header class="band">')
             return
-        for cls, what in (("tb-no", "record number"), ("tb-meta", "meta fields"), ("tb-phases", "phase stepper")):
+        for cls, what in (("band-no", "record number"), ("phases", "phase stepper"), ("band-meta", "meta fields")):
             if not first.find(lambda n: cls in n.classes):
-                self.err(first.line, f"title block is missing its {what} (.{cls})")
+                self.err(first.line, f"header band is missing its {what} (.{cls})")
         if not first.find(lambda n: n.tag == "h1"):
-            self.err(first.line, "title block is missing its <h1>")
-        phases = first.find(lambda n: "tb-phases" in n.classes)
+            self.err(first.line, "header band is missing its <h1>")
+        phases = first.find(lambda n: "phases" in n.classes)
         if phases:
             items = [li for li in phases[0].elements() if li.tag == "li"]
             if len(items) != 3:
                 self.err(phases[0].line, f"phase stepper needs 3 steps, found {len(items)}")
             if sum("now" in li.classes for li in items) > 1:
                 self.err(phases[0].line, "more than one phase is marked .now")
-        sheet = first.find(lambda n: "tb-sheet" in n.classes)
-        want = SHEET_NO.get(self.name)
-        if sheet and want:
-            got = re.search(r"\d", sheet[0].text())
-            if not got or got.group() != want:
-                self.warn(sheet[0].line, f"{self.name} should say Sheet {want}/3")
 
     def check_markup(self, classes):
         for n in self.main.walk():
@@ -181,6 +177,14 @@ class Sheet:
             if "msg" in n.classes and "id" in n.attrs:
                 self.warn(n.line, "remove the id on .msg: step ids S1..Sn are assigned by position")
 
+    def check_owners(self):
+        owners = self.main.find(lambda n: "owners" in n.classes)
+        declared = {c for o in owners for li in o.elements() for c in li.classes if OWNER.match(c)}
+        for n in self.main.walk():
+            for c in n.classes:
+                if OWNER.match(c) and c not in declared:
+                    self.warn(n.line, f'owner class "{c}" is not in the band\'s owners list, so the key does not name it')
+
     def check_sections(self):
         for s in self.main.find(lambda n: n.tag == "section"):
             kids = s.elements()
@@ -188,10 +192,14 @@ class Sheet:
                 self.err(s.line, "<section> needs an id so the sheet index can link to it")
             if not kids or kids[0].tag != "h2":
                 self.err(s.line, "<section> must start with an <h2>")
-        if self.name.endswith("-design.html"):
-            for cls, what in (("arch", "block diagram"), ("seq", "sequence diagram"), ("flow", "flow diagram")):
+        if self.phase:
+            for cls, what in DIAGRAMS:
                 if not self.main.find(lambda n: cls in n.classes):
-                    self.err(self.main.line, f'the Design page has no {what} (class "{cls}")')
+                    self.err(self.main.line, f'the {self.phase} page has no {what} (class "{cls}")')
+            have = {s.attrs.get("id") for s in self.main.find(lambda n: n.tag == "section")}
+            for need in PHASES[self.phase]:
+                if need not in have:
+                    self.err(self.main.line, f'the {self.phase} page has no section id="{need}"')
 
     def check_links(self):
         for a in self.main.find(lambda n: n.tag == "a" and "href" in n.attrs):
@@ -250,19 +258,6 @@ class Sheet:
                 if "dec" in li.classes and not li.find(lambda n: "exit" in n.classes):
                     self.err(li.line, 'decision step has no <span class="exit" data-on="no"> for its other branch')
 
-    def check_questions(self):
-        questions = self.main.find(lambda n: n.tag == "fieldset" and "q" in n.classes)
-        for q in questions:
-            if not re.match(r"^Q\d+$", q.attrs.get("id", "")):
-                self.err(q.line, f'question needs id="Q<n>", got "{q.attrs.get("id", "")}"')
-            for r in q.find(lambda n: n.tag == "input" and n.attrs.get("type") == "radio"):
-                if not r.attrs.get("id"):
-                    self.err(r.line, "every answer radio needs an id (like Q1-A) so saved picks can be restored")
-        if questions:
-            for need, what in (("answers-status", "status line"), ("copy-answers", "Copy answers button"), ("answers-out", "answers output")):
-                if need not in self.ids:
-                    self.warn(questions[0].line, f"questions have no #{need} ({what}); copy the answers block from template.html")
-
     def check_arch(self):
         for t in self.main.find(lambda n: "tier" in n.classes):
             if not t.attrs.get("data-tier"):
@@ -308,7 +303,7 @@ class Sheet:
 
 
 def record_number(sheet):
-    no = sheet.main.find(lambda n: "tb-no" in n.classes) if sheet.main else []
+    no = sheet.main.find(lambda n: "band-no" in n.classes) if sheet.main else []
     m = re.match(r"\s*(\S+)", no[0].text()) if no else None
     return m.group(1) if m else None
 
@@ -323,17 +318,14 @@ def defined(pages, prefix):
 
 def check_record(sheets, report):
     by = {s.name: s for s in sheets if s.main}
-    numbers = {name: record_number(s) for name, s in by.items() if name in SHEET_NO}
+    numbers = {name: record_number(s) for name, s in by.items()}
     if len(set(numbers.values())) > 1:
         report.append((str(next(iter(by.values())).path.parent), "error", f"record numbers differ across sheets: {numbers}"))
     phase = {ph: [s for s in by.values() if s.phase == ph] for ph in PHASES}
-    for ph, book in PHASES.items():
+    for ph in PHASES:
         main = by.get(f"{ph}.html")
         if not main:
             continue
-        for slug, name in book["pages"][1:]:
-            if f"{ph}-{slug}.html" not in by:
-                main.err(main.main.line, f"{ph}.html has no {ph}-{slug}.html page ({name})")
         features = max(1, len(defined(phase[ph], "M")))
         for prefix, limit in LIMITS.items():
             count = len(defined(phase[ph], prefix))

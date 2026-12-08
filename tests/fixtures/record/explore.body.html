@@ -1,19 +1,33 @@
-<header class="tb">
-  <div class="tb-title"><span class="tb-no">ADR-0001</span><h1>JSON output for todo list</h1></div>
-  <div class="tb-sheet"><span>Sheet</span><b>1<small>/3</small></b></div>
-  <dl class="tb-meta">
+<header class="band">
+  <p class="band-no">ADR-0001 · Explore · Rev A</p>
+  <h1>JSON output for todo list</h1>
+  <p class="band-sub">Scripts parse the padded table printed by <code>todo list</code>, which breaks on titles with two spaces. A <code>--json</code> flag prints the list as a JSON array and leaves the plain output unchanged.</p>
+  <ul class="owners">
+    <li class="o1"><b>todo CLI</b> <i>the flag and the formatting</i></li>
+    <li class="o2"><b>store file</b> <i>read only, unchanged</i></li>
+  </ul>
+  <ol class="phases">
+    <li class="now">Explore</li>
+    <li>Decide</li>
+    <li>Build</li>
+  </ol>
+  <dl class="band-meta">
     <div><dt>Status</dt><dd><span class="pill info">Exploring</span></dd></div>
     <div><dt>Date</dt><dd>2026-10-01</dd></div>
     <div><dt>Owner</dt><dd>Test Owner</dd></div>
-    <div><dt>Rev</dt><dd>A</dd></div>
     <div><dt>Published</dt><dd>not yet</dd></div>
   </dl>
-  <ol class="tb-phases">
-    <li class="now"><a href="explore.html">Explore</a><small>1 question open</small></li>
-    <li><span>Decide</span><small>after your answers</small></li>
-    <li><span>Build</span><small>not started</small></li>
-  </ol>
 </header>
+
+<section id="product">
+  <h2>Product requirement: scripts can read the list</h2>
+  <h3 id="who">Who needs it</h3>
+  <dl class="tldr">
+    <div><dt>Who</dt><dd>People who script against <code>todo list</code>, such as the sync script.</dd></div>
+    <div><dt>Success</dt><dd>The sync script stops breaking on titles with two spaces.</dd></div>
+    <div><dt>Product calls</dt><dd><a class="id" href="#Q1">Q1</a> whether done items are listed.</dd></div>
+  </dl>
+</section>
 
 <section id="summary">
   <h2>Summary</h2>
@@ -24,6 +38,15 @@
   </dl>
 </section>
 
+<section id="whole-flow">
+  <h2>The whole flow</h2>
+  <figure class="arch">
+    <div class="tier" data-tier="CLI"><div class="node chg o1">todo list<small>todo/cli.py</small></div></div>
+    <div class="link">calls <code>store.load()</code> then formats</div>
+    <div class="tier" data-tier="Data"><div class="node o2">~/.todo.store<small>or $TODO_FILE</small></div></div>
+  </figure>
+</section>
+
 <section id="micro">
   <h2>Micro features</h2>
   <ol class="ledger">
@@ -31,11 +54,32 @@
   </ol>
 </section>
 
+<section id="flow-1">
+  <h2>Flow 1: todo list today</h2>
+  <p class="meta"><span class="id">M1</span> The path the plain list takes before the flag exists</p>
+  <figure class="seq" style="--n:3">
+    <div class="seq-actors"><b>Shell</b><b>CLI</b><b>Store</b></div>
+    <div class="seq-body">
+      <div class="msg" style="--from:0;--to:1">todo list</div>
+      <div class="msg" style="--from:1;--to:2">load()</div>
+      <div class="msg reply" style="--from:2;--to:1">items</div>
+      <div class="msg reply" style="--from:1;--to:0">padded table</div>
+    </div>
+  </figure>
+  <figure class="flow">
+    <ol>
+      <li class="start">todo list</li>
+      <li class="dec">Store file exists?<span class="exit" data-on="no">FileNotFoundError, exit 1</span></li>
+      <li class="end">Padded table, exit 0</li>
+    </ol>
+  </figure>
+</section>
+
 <section id="findings">
   <h2>Findings</h2>
   <ol class="ledger">
     <li id="F1"><span class="id">F1</span><div><p>The table is built with padded f-strings.</p><cite>todo/cli.py:34 · https://docs.python.org/3/library/string.html#format-specification-mini-language · high confidence</cite></div></li>
-    <li id="F2"><span class="id">F2</span>A row is <code>f"{item['id']:>3}  [{mark}]  {item['title']}"</code>, written straight into the list item.</li>
+    <li id="F2"><span class="id">F2</span><div><p>A row is <code>f"{item['id']:>3}  [{mark}]  {item['title']}"</code>, written straight into the list item.</p></div></li>
   </ol>
 </section>
 
@@ -47,14 +91,26 @@
   </div>
 </section>
 
+<section id="testing">
+  <h2>Testing plan</h2>
+  <h3 id="edge-cases">Edge cases</h3>
+  <div class="scroll"><table class="cases">
+    <thead><tr><th>ID</th><th>Scenario</th><th>Expected</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr id="E1"><td><span class="id">E1</span></td><td>Empty list</td><td>Prints <code>[]</code>, exit 0</td><td><span class="pill">open</span></td></tr>
+      <tr id="E2"><td><span class="id">E2</span></td><td>Title "café ☕"</td><td>Printed as UTF-8, not <code>é</code></td><td><span class="pill">open</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="risks">
+  <h2>Risks and open items</h2>
+  <div class="callout risk"><b>Risk</b>Scripts that parse <code>todo list</code> today keep working only if the plain output stays byte for byte the same.</div>
+</section>
+
 <section id="questions">
-  <h2>Questions for you</h2>
-  <fieldset class="q" id="Q1">
-    <legend><span class="id">Q1</span>Include completed items in <code>todo list --json</code> output?</legend>
-    <p class="why">Scripts may want only open items.</p>
-    <label><input type="radio" name="Q1" id="Q1-A" checked> A. Yes, with a done field <em>recommended</em></label>
-    <label><input type="radio" name="Q1" id="Q1-B"> B. No: print <code>json.dumps([i for i in items if not i["done"]],ensure_ascii=False,separators=(",",":"))</code></label>
-    <textarea id="Q1-note" placeholder="Another answer, or notes"></textarea>
-  </fieldset>
-  <div class="answers"><p class="answers-status" id="answers-status">Your picks are kept in this browser only.</p><button class="btn" id="copy-answers" type="button">Copy answers</button><pre id="answers-out" hidden></pre></div>
+  <h2>Questions, asked in chat</h2>
+  <ol class="ledger">
+    <li id="Q1"><span class="id">Q1</span><div><p class="stmt">Include completed items in <code>todo list --json</code> output?</p><p>A. Yes, with a done field <b>(recommended)</b> · B. No, print open items only</p><p class="meta">asked in chat · scripts may want only open items</p></div></li>
+  </ol>
 </section>

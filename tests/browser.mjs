@@ -1,9 +1,11 @@
-// Render Blueprint sheets in Chromium, WebKit and Firefox, at desktop and phone width, in light and dark,
-// and check what CSS alone can get wrong: arrow geometry, overflow, contrast, and the sheet's small scripts.
-// usage: node tests/browser.mjs [sheet.html ...]   (default: the template and the fixture record)
+// Render Blueprint pages in Chromium, WebKit and Firefox, at desktop (1440) and phone (390) width, in light and dark,
+// and check what CSS alone can get wrong: arrow geometry, overflow, contrast, and the page's small scripts
+// (the outline, its scroll-spy and drawer, the tallies).
+// usage: [BROWSERS=chromium,webkit,firefox] node tests/browser.mjs [page.html ...]
+//   default pages: the template and the fixture record; default browsers: all three (CI); BROWSERS narrows them.
 import { chromium, webkit, firefox } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,23 +14,24 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'tests', 'out');
 mkdirSync(out, { recursive: true });
 
-// Every page of the fixture record; explore.html comes first.
+// The three pages of the fixture record.
 function fixtureRecord() {
   const rec = join(mkdtempSync(join(tmpdir(), 'bp-')), '0001-json-output');
   const fixtures = join(root, 'tests/fixtures/record');
-  const pages = readdirSync(fixtures).filter(f => f.endsWith('.body.html')).map(f => f.replace('.body.html', ''))
-    .sort((a, b) => (b === 'explore') - (a === 'explore') || a.localeCompare(b));
+  const pages = ['explore', 'adr', 'build'];
   for (const s of pages) {
     const body = readFileSync(join(fixtures, `${s}.body.html`), 'utf8');
-    execFileSync('sh', [join(root, 'skills/blueprint/new.sh'), join(rec, `${s}.html`), 'ADR-0001 JSON output'], { input: body });
+    execFileSync('sh', [join(root, 'skills/blueprint/new.sh'), join(rec, `${s}.html`), 'ADR-0001 JSON output', 'A fixture page'], { input: body });
   }
   return pages.map(s => join(rec, `${s}.html`));
 }
 
 const files = process.argv.length > 2 ? process.argv.slice(2).map(f => resolve(f)) : [join(root, 'skills/blueprint/template.html'), ...fixtureRecord()];
-const browsers = { chromium, webkit, firefox };
-const viewports = [{ width: 1280, height: 900 }, { width: 390, height: 844 }];
-const PAPER = { light: 'rgb(242, 244, 246)', dark: 'rgb(14, 20, 27)' };
+const all = { chromium, webkit, firefox };
+const browsers = Object.fromEntries((process.env.BROWSERS || 'chromium,webkit,firefox').split(',').map(n => [n.trim(), all[n.trim()]]));
+for (const [n, t] of Object.entries(browsers)) if (!t) throw new Error(`unknown browser "${n}" in BROWSERS`);
+const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
+const PAPER = { light: 'rgb(255, 255, 255)', dark: 'rgb(22, 22, 22)' };
 
 // Runs inside the page. Returns a list of failure messages.
 function inspect({ scheme, wide, paper }) {
@@ -86,29 +89,45 @@ function inspect({ scheme, wide, paper }) {
     const steps = [...fig.querySelectorAll('ol > li')].map(li => li.getBoundingClientRect());
     const spine = steps[0].left + steps[0].width / 2;
     steps.forEach((s, i) => { if (!near(s.left + s.width / 2, spine)) fails.push(`flow step ${i + 1} is off the spine`); });
-    const exits = [...fig.querySelectorAll('.exit')].map(e => e.getBoundingClientRect());
+    const exits = [...fig.querySelectorAll('.exit')];
     const hit = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+    // An exit starts at its own step's border (the step's 1.5px border may overlap its first pixels), so judge it against the other steps.
     exits.forEach((e, i) => {
-      if (steps.some(s => hit(e, s)) || exits.some((o, j) => j !== i && hit(e, o))) fails.push(`flow exit ${i + 1} overlaps another box`);
+      const r = e.getBoundingClientRect();
+      const own = e.closest('li');
+      const others = [...fig.querySelectorAll('ol > li')].filter(li => li !== own).map(li => li.getBoundingClientRect());
+      if (others.some(s => hit(r, s)) || exits.some((o, j) => j !== i && hit(r, o.getBoundingClientRect()))) fails.push(`flow exit ${i + 1} overlaps another box`);
+      if (r.left < own.getBoundingClientRect().right - 3) fails.push(`flow exit ${i + 1} starts inside its own step`);
     });
   }
 
-  // Pages nav: on a record page, one link per page of the phase and exactly one marked current.
-  const page = document.body.dataset.page;
-  const nav = document.querySelector('nav.pages');
-  if (page && /^(explore|adr|build)(-|$)/.test(page)) {
-    if (!nav) fails.push(`no pages nav on ${page}`);
-    else if (nav.querySelectorAll('[aria-current="page"]').length !== 1) fails.push('pages nav marks no current page, or several');
-    else if (nav.querySelector('[aria-current="page"]').getAttribute('href') !== `${page}.html`) fails.push(`pages nav marks the wrong page as current on ${page}`);
-  } else if (nav) fails.push('pages nav on a page that is not part of a record');
-
-  // Sheet index and tallies.
-  const heads = document.querySelectorAll('main section > h2');
-  const links = document.querySelectorAll('#toc a');
-  if (links.length !== heads.length) fails.push(`sheet index has ${links.length} links for ${heads.length} sections`);
-  links.forEach(a => { if (!document.getElementById(a.hash.slice(1))) fails.push(`index link ${a.hash} has no target`); });
-  const tocShown = getComputedStyle(document.getElementById('toc')).display !== 'none';
-  if (tocShown !== wide) fails.push(`sheet index ${tocShown ? 'shown' : 'hidden'} at this width`);
+  // Outline: one numbered entry per section, a sub-entry per h3[id], a key of the band's owners.
+  const secs = [...document.querySelectorAll('main > section')].filter(x => x.querySelector(':scope > h2'));
+  const entries = [...document.querySelectorAll('.toc > ul > li')];
+  if (entries.length !== secs.length) fails.push(`outline has ${entries.length} entries for ${secs.length} sections`);
+  entries.forEach((li, i) => {
+    const a = li.querySelector(':scope > a');
+    const want = String(i).padStart(2, '0');
+    if (a?.querySelector('i')?.textContent !== want) fails.push(`outline entry ${i} is numbered "${a?.querySelector('i')?.textContent}", expected ${want}`);
+    if (a && a.getAttribute('href') !== '#' + secs[i]?.id) fails.push(`outline entry ${i} points at ${a.getAttribute('href')}, expected #${secs[i]?.id}`);
+    const subs = [...li.querySelectorAll(':scope > ul > li > a')].map(x => x.getAttribute('href'));
+    const h3s = [...(secs[i]?.querySelectorAll(':scope > h3[id]') || [])].map(h => '#' + h.id);
+    if (subs.join() !== h3s.join()) fails.push(`outline entry ${i} sub-entries ${subs.join(' ')} != h3 ids ${h3s.join(' ')}`);
+  });
+  document.querySelectorAll('.toc a').forEach(a => { if (!document.getElementById(a.hash.slice(1))) fails.push(`outline link ${a.hash} has no target`); });
+  const band = document.querySelector('main > header.band');
+  const owners = [...(band?.querySelectorAll('.owners > li') || [])];
+  const key = [...document.querySelectorAll('.key > li')];
+  if (key.length !== owners.length) fails.push(`key has ${key.length} entries for ${owners.length} owners`);
+  key.forEach((k, i) => { if (owners[i] && (k.className !== owners[i].className || !k.textContent.trim())) fails.push(`key entry ${i} does not match its owner`); });
+  if (!document.querySelector('.side .brand b')?.textContent.trim()) fails.push('outline brand is empty');
+  const side = document.getElementById('side').getBoundingClientRect();
+  const menuShown = getComputedStyle(document.getElementById('menu')).display !== 'none';
+  if (menuShown === wide) fails.push(`menu button ${menuShown ? 'shown' : 'hidden'} at this width`);
+  if (wide && !(near(side.left, 0) && side.width > 200)) fails.push(`outline is not pinned at the left at desktop width (left ${side.left}, width ${side.width})`);
+  if (!wide && side.right > 1) fails.push('outline is not tucked away at phone width');
+  if (document.querySelector('fieldset, input, textarea, nav.pages, #copy-answers')) fails.push('page still has a form control or pages nav');
+  if (document.querySelector('link[data-fonts], link[href*="fonts.g"]')) fails.push('page still loads web fonts');
   for (const t of document.querySelectorAll('table.cases, table.matrix')) {
     const tally = (t.closest('.scroll') || t).nextElementSibling;
     const rows = t.tBodies[0].rows.length;
@@ -132,8 +151,8 @@ function inspect({ scheme, wide, paper }) {
     return rgb(getComputedStyle(document.body).backgroundColor);
   };
   const probes = ['main p', '.tldr dt', 'thead th', '.id', '.pill', '.pill.pass', '.pill.fail', '.pill.warn', '.pill.info', '.sev.high', '.sev.med', '.sev.low',
-    '.callout > b', '.callout.risk > b', '.callout.assume > b', '.callout.ok > b', '.tb-phases li', '.tb-phases li.now > :first-child', '.tb-no', '.btn',
-    '.msg', '.msg.reply', '.node small', '.flow li', '.flow li.dec', '.flow .exit', '.pages > b', '.pages a', '.pages [aria-current]', '.matrix td.y', '.matrix td.n', '.q em', '.tally', '.seq-note', '.tag', '#toc a', '.ledger cite', '.ledger .meta'];
+    '.callout > b', '.callout.risk > b', '.callout.assume > b', '.callout.ok > b', '.phases li', '.phases li.now', '.band-no', '.band-sub', '.band-meta dt', '.owners i', '.menu', '.brand b', '.brand span', '.key li',
+    '.msg', '.msg.reply', '.node small', '.flow li', '.flow li.dec', '.flow .exit', '.matrix td.y', '.matrix td.n', '.tally', '.seq-note', '.tag', '.toc a', '.toc a.on', '.ledger cite', '.ledger .meta'];
   for (const sel of probes) {
     const el = document.querySelector(sel);
     if (!el || getComputedStyle(el).display === 'none') continue;
@@ -154,29 +173,21 @@ for (const [name, type] of Object.entries(browsers)) {
   for (const viewport of viewports) {
     for (const scheme of ['light', 'dark']) {
       const context = await browser.newContext({ viewport, colorScheme: scheme });
-      if (name === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       for (const file of files) {
         const page = await context.newPage();
         const errors = [];
         page.on('pageerror', e => errors.push(`page error: ${e.message}`));
         page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
         await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
-        // Wait for web fonts when the network has them, but never let a slow font host stall the test.
-        await page.evaluate(() => Promise.race([
-          new Promise(r => { const l = document.querySelector('link[data-fonts]'); if (!l || l.media === 'all') r(); else l.addEventListener('load', r); }).then(() => document.fonts.ready),
-          new Promise(r => setTimeout(r, 5000)),
-        ]));
-        const fails = [...errors, ...await page.evaluate(inspect, { scheme, wide: viewport.width >= 1100, paper: PAPER[scheme] })];
+        const fails = [...errors, ...await page.evaluate(inspect, { scheme, wide: viewport.width > 1000, paper: PAPER[scheme] })];
+        fails.push(...await scrollSpy(page));
+        if (viewport.width <= 1000) fails.push(...await drawer(page));
 
         // The viewer's explicit theme choice beats the OS setting in both directions.
         const flip = scheme === 'light' ? 'dark' : 'light';
         const flipped = await page.evaluate(t => { document.documentElement.dataset.theme = t; const c = getComputedStyle(document.body).backgroundColor; delete document.documentElement.dataset.theme; return c; }, flip);
         if (flipped !== PAPER[flip]) fails.push(`data-theme="${flip}" gives background ${flipped}`);
 
-        if (await page.$('#copy-answers')) fails.push(...await copyAnswers(page));
-        for (const href of await page.$$eval('nav.pages a', as => as.map(a => a.getAttribute('href')))) {
-          if (!existsSync(join(dirname(file), href))) fails.push(`pages nav links to ${href}, which doesn't exist`);
-        }
         await page.screenshot({ path: join(out, `${basename(dirname(file))}-${basename(file, '.html')}-${name}-${viewport.width}-${scheme}.png`), fullPage: true });
         const label = `${name.padEnd(8)} ${String(viewport.width).padStart(4)} ${scheme.padEnd(5)} ${basename(dirname(file))}/${basename(file)}`;
         if (fails.length) { failed++; console.log(`✗ ${label}\n    ${fails.join('\n    ')}`); } else console.log(`✓ ${label}`);
@@ -188,126 +199,56 @@ for (const [name, type] of Object.entries(browsers)) {
   await browser.close();
 }
 
-async function copyAnswers(page) {
+// Scroll-spy: the outline marks the section in view with exactly one .toc a.on, and follows the scroll.
+async function scrollSpy(page) {
   const fails = [];
-  const qs = await page.$$eval('fieldset.q', f => f.map(q => q.id));
-  await page.click('#copy-answers');
-  let text = await page.textContent('#answers-out');
-  const lines = text.split('\n');
-  if (lines.length !== qs.length) fails.push(`copy answers gave ${lines.length} lines for ${qs.length} questions`);
-  lines.forEach((l, i) => {
-    if (!l.startsWith(`${qs[i]}: `)) fails.push(`answer line ${i + 1} doesn't start with ${qs[i]}`);
-    if (/recommended/i.test(l)) fails.push(`answer line ${i + 1} includes the "recommended" tag`);
+  const mark = () => page.evaluate(() => {
+    const on = [...document.querySelectorAll('.toc a.on')];
+    const entry = on[0]?.closest('.toc > ul > li');
+    const idx = entry ? [...document.querySelectorAll('.toc > ul > li')].indexOf(entry) : -1;
+    const secs = [...document.querySelectorAll('main > section')];
+    let want = 0;
+    secs.forEach((s, i) => { if (s.getBoundingClientRect().top <= innerHeight * 0.22) want = i; });
+    return { count: on.length, idx, want };
   });
-  const settled = await page.waitForFunction(() => /^(Copied|Selected)/.test(document.getElementById('copy-answers').textContent), null, { timeout: 3000 }).then(() => true, () => false);
-  if (!settled) fails.push(`copy button still says "${await page.textContent('#copy-answers')}" 3s after a click`);
-  if (await page.evaluate(() => navigator.userAgent.includes('Chrome'))) {
-    const clip = await page.evaluate(() => navigator.clipboard.readText());
-    if (clip !== text) fails.push('clipboard does not hold the copied answers');
+  const count = await page.$$eval('main > section', s => s.length);
+  for (const i of new Set([0, 1, Math.floor(count / 2), count - 1])) {
+    await page.evaluate(i => {
+      const el = document.querySelectorAll('main > section')[i];
+      scrollTo({ top: i === 0 ? 0 : el.getBoundingClientRect().top + scrollY - 10, behavior: 'instant' });
+    }, i);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await mark();
+    if (m.count !== 1) fails.push(`scroll-spy marks ${m.count} entries at section ${i}`);
+    else if (m.idx !== m.want) fails.push(`scroll-spy marks section ${m.idx} but section ${m.want} is in view`);
   }
-  const radios = await page.$$(`fieldset#${qs[0]} input[type=radio]`);
-  await radios[radios.length - 1].check();
-  await page.fill(`fieldset#${qs[0]} textarea`, 'ship behind a flag');
-  await page.click('#copy-answers');
-  text = await page.textContent('#answers-out');
-  const last = await page.$eval(`fieldset#${qs[0]} label:last-of-type`, l => l.textContent.replace(/\s+/g, ' ').trim());
-  if (!text.split('\n')[0].includes(last)) fails.push(`changed answer not reflected: ${text.split('\n')[0]}`);
-  if (!text.includes('| note: ship behind a flag')) fails.push('note not included in copied answers');
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   return fails;
 }
 
-// Answers picked on an explore sheet are saved where the agent can read them, and come back after a reload.
-// mode: 'served' (serve.py writes answers.json), 'file' (browser storage), or 'db' (a stand-in for the
-// claude.ai artifact runtime's db capability, seeded with earlier answers the page must restore).
-async function answerSaving(type, name, mode) {
-  const served = mode === 'served';
-  const [explore] = fixtureRecord();
-  const record = dirname(explore);
-  let url = pathToFileURL(explore).href;
-  if (served) url = execFileSync('python3', [join(root, 'skills/blueprint/serve.py'), explore], { encoding: 'utf8' }).trim();
+// Phone width: the menu opens the outline as a drawer; Escape, the scrim and a link close it.
+async function drawer(page) {
   const fails = [];
-  const browser = await type.launch();
-  const page = await browser.newPage();
-  if (mode === 'db') {
-    await page.addInitScript(() => {
-      const docs = (window.__docs = { 'answers/explore': { answers: { Q1: { option: 'Q1-A', label: 'A', note: 'from an earlier visit' } } } });
-      const db = Object.freeze({
-        doc: path => ({
-          get: async () => ({ exists: path in docs, data: () => docs[path] }),
-          set: async data => { docs[path] = JSON.parse(JSON.stringify(data)); },
-        }),
-      });
-      window.claude = { use: async capability => (capability === 'db' ? db : null) };
-    });
-  }
-  page.on('pageerror', e => fails.push(`page error: ${e.message}`));
-  const statusSays = text => page.waitForFunction(t => document.getElementById('answers-status').textContent.includes(t), text, { timeout: 5000 }).then(() => true, () => false);
-  try {
-    await page.goto(url);
-    const expect = { served: 'answers.json', file: 'this browser only', db: 'save to this page' }[mode];
-    if (!await statusSays(expect)) fails.push(`status says "${await page.textContent('#answers-status')}"`);
-    if (mode === 'db' && await page.inputValue('fieldset#Q1 textarea') !== 'from an earlier visit') fails.push('earlier answers were not restored from the db');
-    const radios = await page.$$('fieldset#Q1 input[type=radio]');
-    const pick = await radios[radios.length - 1].getAttribute('id');
-    await radios[radios.length - 1].check();
-    await page.fill('fieldset#Q1 textarea', 'only open items, please');
-    if (served) {
-      if (!await statusSays('Saved at')) fails.push(`never saved: "${await page.textContent('#answers-status')}"`);
-      const file = join(record, 'answers.json');
-      const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
-      if (saved?.answers?.Q1?.option !== pick) fails.push(`answers.json has ${JSON.stringify(saved?.answers?.Q1)}, expected option ${pick}`);
-      if (saved?.answers?.Q1?.note !== 'only open items, please') fails.push('answers.json is missing the note');
-      if (!saved?.text?.startsWith('Q1: B.')) fails.push(`answers.json text is "${saved?.text}"`);
-    } else if (mode === 'db') {
-      if (!await statusSays('Saved at')) fails.push(`never saved: "${await page.textContent('#answers-status')}"`);
-      const doc = await page.evaluate(() => window.__docs['answers/explore']);
-      if (doc?.answers?.Q1?.option !== pick || doc?.answers?.Q1?.note !== 'only open items, please') fails.push(`db doc is ${JSON.stringify(doc?.answers?.Q1)}`);
-      if (!doc?.text?.startsWith('Q1: B.') || doc?.sheet !== 'explore' || !doc?.savedAt) fails.push('db doc is missing text, sheet or savedAt');
-    } else {
-      await page.waitForTimeout(800);
-    }
-    if (mode === 'db') {  // the stand-in store lives in the page, so a reload can't test restoring; the seed above did
-      await browser.close();
-      const label = `${name.padEnd(8)} answers saved to the artifact db (runtime stand-in)`;
-      if (fails.length) { failed++; console.log(`✗ ${label}\n    ${fails.join('\n    ')}`); } else console.log(`✓ ${label}`);
-      return;
-    }
-    await page.reload();
-    if (!await statusSays('restored')) fails.push(`after reload the status says "${await page.textContent('#answers-status')}"`);
-    if (!await page.isChecked(`#${pick}`)) fails.push('picked answer not restored after reload');
-    if (await page.inputValue('fieldset#Q1 textarea') !== 'only open items, please') fails.push('note not restored after reload');
-  } finally {
-    await browser.close();
-    if (served) execFileSync('python3', [join(root, 'skills/blueprint/serve.py'), '--stop', explore]);
-  }
-  const label = `${name.padEnd(8)} answers saved ${served ? 'to answers.json via serve.py' : 'in the browser (file://)'}`;
-  if (fails.length) { failed++; console.log(`✗ ${label}\n    ${fails.join('\n    ')}`); } else console.log(`✓ ${label}`);
-}
-
-// A font host that never answers must not hold the page: it renders and runs its scripts in system fonts.
-async function stalledFonts(type, name) {
-  const browser = await type.launch();
-  const page = await browser.newPage();
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, () => {});  // never answered
-  const label = `${name.padEnd(8)} renders while the font host hangs`;
-  try {
-    const started = Date.now();
-    await page.goto(pathToFileURL(files[0]).href, { waitUntil: 'domcontentloaded', timeout: 5000 });
-    const indexed = await page.waitForFunction(() => document.querySelectorAll('#toc a').length > 0, null, { timeout: 3000 }).then(() => true, () => false);
-    if (!indexed) throw new Error('the sheet script never ran');
-    console.log(`✓ ${label} (${Date.now() - started} ms)`);
-  } catch (e) {
-    failed++;
-    console.log(`✗ ${label}\n    ${e.message.split('\n')[0]}`);
-  }
-  await browser.close();
-}
-
-if (process.argv.length <= 2) {
-  for (const [name, type] of Object.entries(browsers)) {
-    await stalledFonts(type, name);
-    for (const mode of ['served', 'file', 'db']) await answerSaving(type, name, mode);
-  }
+  const open = () => page.evaluate(() => document.getElementById('side').classList.contains('open'));
+  if (await open()) fails.push('drawer starts open');
+  await page.click('#menu');
+  if (!await open()) fails.push('the menu button does not open the drawer');
+  if (await page.getAttribute('#menu', 'aria-expanded') !== 'true') fails.push('aria-expanded is not true on an open drawer');
+  await page.waitForTimeout(350);
+  const settled = await page.$eval('#side', e => e.getBoundingClientRect());
+  if (settled.left < -1 || settled.right > 390) fails.push(`open drawer sits at ${Math.round(settled.left)}..${Math.round(settled.right)}`);
+  if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) fails.push('open drawer makes the page scroll sideways');
+  await page.keyboard.press('Escape');
+  if (await open()) fails.push('Escape does not close the drawer');
+  if (await page.getAttribute('#menu', 'aria-expanded') !== 'false') fails.push('aria-expanded is not false after Escape');
+  await page.click('#menu');
+  await page.click('#scrim', { position: { x: 380, y: 400 } });
+  if (await open()) fails.push('the scrim does not close the drawer');
+  await page.click('#menu');
+  await page.evaluate(() => document.querySelector('.toc a').click());
+  if (await open()) fails.push('following an outline link does not close the drawer');
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  return fails;
 }
 
 console.log(failed ? `\n${failed} page render(s) failed` : '\nall renders passed');

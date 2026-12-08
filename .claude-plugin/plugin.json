@@ -2,7 +2,7 @@
   "name": "blueprint",
   "displayName": "Blueprint",
   "version": "0.2.0",
-  "description": "Explore → Decide (ADR) → Build, with short reviewable HTML pages for every phase: a Product view, a Design page with block, sequence and flow diagrams, and edge cases with a case matrix, specified per micro feature.",
+  "description": "Explore → Decide (ADR) → Build, one HTML page per phase with a fixed outline: product requirement, the whole flow, a sequence and logic flow per micro feature, contracts, a change list per owner, a testing plan with edge cases and a case matrix, risks and the decision. Questions are asked in chat.",
   "author": { "name": "Navaneeth Sharma", "url": "https://github.com/Navaneeth-Sharma" },
   "homepage": "https://github.com/Navaneeth-Sharma/blueprint",
   "repository": "https://github.com/Navaneeth-Sharma/blueprint",

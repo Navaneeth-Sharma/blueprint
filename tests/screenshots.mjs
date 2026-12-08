@@ -7,8 +7,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const url = pathToFileURL(join(root, 'skills/blueprint/template.html')).href;
 const browser = await chromium.launch();
 for (const [scheme, shots] of Object.entries({
-  light: { 'sheet-light.png': ['header.tb', '#summary'], 'architecture-light.png': ['#architecture', '#architecture'], 'cases-light.png': ['#edge-cases', '#matrix'], 'product-light.png': ['#product', '#product'], 'logic-light.png': ['#logic', '#logic'] },
-  dark: { 'flows-dark.png': ['#flows', '#flows'] },
+  light: { 'sheet-light.png': ['header.band', '#summary'], 'architecture-light.png': ['#whole-flow', '#whole-flow'], 'cases-light.png': ['#testing', '#testing'], 'product-light.png': ['#product', '#product'], 'logic-light.png': ['#M1', '#M1'] },
+  dark: { 'flows-dark.png': ['#M1', '#M1'] },
 })) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: scheme, deviceScaleFactor: 1 });
   await page.goto(url);
